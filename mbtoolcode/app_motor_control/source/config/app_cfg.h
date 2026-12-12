@@ -95,6 +95,16 @@
 // <i>Priority of task SPKDATA_PROCESS
 #define  SPKFUN_PROCESS_TASK_PRIO	10
 
+// <o>HOST_LINK_TASK_PRIO <1-63>
+// <i>Priority of task HOST_LINK（上位机链路 + 屏透传）
+#define  HOST_LINK_TASK_PRIO	4
+/* 应用版本号：PING(0x01) 会回这 3 个字节 + 板型标识，上位机据此确认升级结果 */
+#define APP_VER_MAJOR	1
+#define APP_VER_MINOR	0
+#define APP_VER_PATCH	1
+#define APP_BOARD_TAG	0x4A	/* 'J' = JIG 治具板 */
+
+
 // </h>
 
 // <h> App stack size
@@ -125,6 +135,10 @@
 // <o>APP_SPKDATA_PROCESS_STK_SIZE <0-1024>
 // <i>Stack size of SPKFUN_PROCESS
 #define APP_SPKFUN_PROCESS_STK_SIZE	64
+
+// <o>APP_HOSTLINK_STK_SIZE <0-1024>
+// <i>Stack size of HOST_LINK
+#define APP_HOSTLINK_STK_SIZE	128
 
 // </h>
 

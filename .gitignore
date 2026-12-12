@@ -1,24 +1,88 @@
-# Keil MDK
-*.uvgui*
-*.bak
-*.dep
+# ============================================================
+# 治具工程仓库 · 统一忽略规则（2026-12-12 整理）
+#
+# 结构：
+#   mbtoolcode/app_motor_control  治具 APP（Keil4 .uvproj，3 target）
+#   mbtoolcode/boot_jig           治具 boot（Keil4 .uvproj）
+#   mbtoolcode/STM32F10x_IAP      IAP 参考工程（Keil5 .uvprojx，多 target）
+#   mbtoolcode/fw_lib, ucos2, common   库与公共代码
+#   JIG_SCREEN2                   VGUS2024 串口屏工程
+#   PcTool                        Python 上位机（BLE / 串口）
+#   design                        文档、原理图切片、UI 资源
+#
+# 原则：源码 / 工程配置 / 文档 / 资源 进库；一切"编译、烧写、运行产生的文件"不进库。
+# ============================================================
+
+# ---------- Keil MDK：编译中间件与输出 ----------
 *.o
 *.d
+*.crf
+*.dep
+*.lnp
 *.axf
 *.elf
 *.hex
 *.bin
 *.map
-*.crf
-*.lst
 *.sct
-*.lnp
-JLinkLog.txt
+*.lst
+*.iex
+Objects/
+Listings/
+OBJ/
 Debug/
 Build/
-OBJ/
 Output/
+RTE/
 
-# 系统缓存
+# ---------- Keil MDK：编译报告与调试器本地文件 ----------
+*.htm
+*.build_log.htm
+*.scvd
+EventRecorderStub.scvd
+*.uvguix.*
+*.uvgui.*
+JLinkLog.txt
+*.jlink
+*.ini.bak*
+
+# 说明：.uvproj / .uvprojx / .uvopt / .uvoptx / JLinkSettings.ini 属于工程配置，保持跟踪。
+
+# ---------- 本地备份（打补丁时保留的 .bak_xxx）----------
+*.bak
+*.bak_*
+*.orig
+*.rej
+*.old
+*~
+
+# ---------- 编译 / 烧写 / 自测日志 ----------
+*.log
+*.LOG
+build_output.txt
+
+# ---------- Python / PcTool ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---------- 编辑器 / 操作系统 ----------
+.vscode/
+.idea/
+*.swp
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# ---------- VGUS 串口屏工程 ----------
+# 每次编译都会重写的临时目录内容（VTc_TEMP 里已入库的 0/1/2.RIMG 不受影响）
+JIG_SCREEN2/VTc_TEMP/*.BIN
+JIG_SCREEN2/VTc_TEMP/*.bin
+# 串口在线下载用的工程包（VTc_Project*.bin，由 VGUS 编译产出，不入库）
+JIG_SCREEN2/VT_SET_VTc/

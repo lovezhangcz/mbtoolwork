@@ -10,16 +10,20 @@
 #include "board.h"
 #include "usart_drv.h"
 
-drv_rx_t g_rx_mb;
-drv_rx_t g_rx_mo;
-drv_rx_t g_rx_sp;
+static u8 s_buf_mb[DRV_RXBUF_SIZE];
+static u8 s_buf_mo[DRV_RXBUF_SIZE];
+static u8 s_buf_sp[DRV_RXBUF_SP];
+
+drv_rx_t g_rx_mb = { s_buf_mb, DRV_RXBUF_SIZE, 0, 0, 0, 0 };
+drv_rx_t g_rx_mo = { s_buf_mo, DRV_RXBUF_SIZE, 0, 0, 0, 0 };
+drv_rx_t g_rx_sp = { s_buf_sp, DRV_RXBUF_SP,  0, 0, 0, 0 };
 
 u16 drv_rx_read(drv_rx_t *rx, u8 *out, u16 maxlen)
 {
     u16 n = 0;
     while (n < maxlen && rx->rd != rx->wr) {
         out[n++] = rx->buf[rx->rd];
-        rx->rd = (rx->rd + 1) % DRV_RXBUF_SIZE;
+        rx->rd = (u16)((rx->rd + 1) % rx->cap);
     }
     return n;
 }
@@ -27,7 +31,7 @@ u16 drv_rx_read(drv_rx_t *rx, u8 *out, u16 maxlen)
 /* 环形缓冲写入：满则丢弃新字节 */
 static void drv_rx_put(drv_rx_t *rx, u8 d)
 {
-    u16 next = (rx->wr + 1) % DRV_RXBUF_SIZE;
+    u16 next = (u16)((rx->wr + 1) % rx->cap);
     if (next != rx->rd) {
         rx->buf[rx->wr] = d;
         rx->wr = next;
@@ -136,7 +140,7 @@ static void rx_irq_handler(USART_TypeDef *uart, drv_rx_t *rx)
         (void)USART_ReceiveData(uart);     /* 读 SR 后读 DR 清 IDLE */
         rx->frame_len = (rx->wr >= rx->rd) ?
                         (rx->wr - rx->rd) :
-                        (DRV_RXBUF_SIZE - rx->rd + rx->wr);
+                        (u16)(rx->cap - rx->rd + rx->wr);
         rx->idle_flag = 1;
     }
 }

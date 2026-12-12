@@ -159,14 +159,14 @@ u8 act_dischg_state(void)
 /* ================= 面板按键与按键灯 ================= */
 u8 key_read(u8 key_id)
 {
-    BitAction v = Bit_SET;
+    u8 v = (u8)Bit_SET;
     switch (key_id) {
     case 1: v = GPIO_ReadInputDataBit(KEY1_PORT, KEY1_PIN); break;
     case 2: v = GPIO_ReadInputDataBit(KEY2_PORT, KEY2_PIN); break;
     case 3: v = GPIO_ReadInputDataBit(KEY3_PORT, KEY3_PIN); break;
     default: break;
     }
-    return (v == Bit_RESET) ? 1 : 0;   /* 低有效 */
+    return (v == (u8)Bit_RESET) ? 1 : 0;   /* 低有效 */
 }
 
 void key_led(u8 key_id, u8 on)

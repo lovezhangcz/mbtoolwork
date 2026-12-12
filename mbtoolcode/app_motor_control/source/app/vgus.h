@@ -85,7 +85,8 @@ void vgus_set_page(u16 page_id);      /* 切换页面 */
 void vgus_buzzer(u8 time_10ms);       /* 屏蜂鸣器，单位 10ms */
 void vgus_set_backlight(u8 level);    /* 背光 0x00~0x40 */
 void vgus_read_version(void);         /* 读屏版本，结果在 g_vgus_ver */
-extern volatile u8 g_vgus_ver;        /* 0=未读到，否则 BCD 版本号 */
+extern volatile u8 g_vgus_ver;
+extern volatile u8 g_screen_busy;      /* 1=屏透传中（host_link 维护） */        /* 0=未读到，否则 BCD 版本号 */
 
 /* 变量写操作（0x82） */
 void vgus_write_u16(u16 vp, u16 val);

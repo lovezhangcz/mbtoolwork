@@ -19,9 +19,11 @@
 #include "my_type.h"
 
 #define DRV_RXBUF_SIZE   256
+#define DRV_RXBUF_SP     2048   /* UART4 透传屏下载用：460800 下 20ms 累积约 920B，256B 必爆 */
 
 typedef struct {
-    u8  buf[DRV_RXBUF_SIZE];
+    u8 *buf;
+    u16 cap;
     volatile u16 wr;
     volatile u16 rd;
     volatile u16 frame_len;   /* IDLE 中断置位：一帧空闲结束时的可读字节数 */

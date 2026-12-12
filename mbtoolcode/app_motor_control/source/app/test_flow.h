@@ -53,7 +53,9 @@ void        test_flow_run(void);          /* 10ms 周期 */
 tf_state_e  test_flow_state(void);
 u8          test_flow_progress(void);     /* 0~100，供进度条 */
 const char *test_flow_state_text(void);   /* 当前状态中文文本 */
-void        test_flow_key(u8 idx);        /* 注入按键事件：1=KEY1 2=KEY2（触摸键复用实体键语义） */
+void        test_flow_key(u8 idx);
+/* 屏被重刷/重连后，把主页静态字段和 34 项结果全量回填一遍 */
+void        test_flow_ui_reload(void);        /* 注入按键事件：1=KEY1 2=KEY2（触摸键复用实体键语义） */
 
 #ifdef __cplusplus
 }

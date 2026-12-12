@@ -12,11 +12,13 @@
 
 vgus_touch_t   g_vgus_touch;
 volatile u8    g_vgus_ver;
+volatile u8    g_screen_busy;   /* 1=屏透传中：所有 vgus_* 静默，屏交给 PC */
 
 /* ---------------- 发送 ---------------- */
 static void vgus_send(u8 cmd, const u8 *payload, u8 plen)
 {
     u8 head[3];
+    if (g_screen_busy) { return; }   /* 透传中不抢屏串口 */
     head[0] = 0xA5u;
     head[1] = 0x5Au;
     head[2] = (u8)(1 + plen);          /* LEN = CMD + 数据 */
@@ -122,23 +124,26 @@ void vgus_write_words(u16 vp, const u16 *data, u8 nword)
 
 void vgus_write_text(u16 vp, const char *gbk_str, u8 maxlen)
 {
-    u8  buf[2 * 32 + 2];
+    /* 0x82 帧数据只能是 2N 字节（整字），且文本要以 0xFFFF 结束；
+       奇数长度（如 "JIG-1.0.0" 9B、"..." 混排）会错位，必须补 0x20 对齐。 */
+    u8  buf[2 * 31 + 4];
     u8  n = 0;
-    u8  maxb = (u8)(2 * maxlen);
+    u8  maxb;
 
-    if (maxlen > 32) { maxlen = 32; maxb = 64; }
-    if (maxb > (sizeof(buf) - 2)) { maxb = sizeof(buf) - 2; }
+    if (maxlen > 31) { maxlen = 31; }        /* 留 1 字给结束符 */
+    maxb = (u8)(2 * maxlen);
 
     while (gbk_str[n] && n < maxb) {
         buf[n] = (u8)gbk_str[n];
         n++;
-        /* GBK 双字节字符：若首字节 >= 0x81，连同次字节一起搬，防止截断半个汉字 */
+        /* GBK 双字节字符：次字节 >= 0x81，整字一起拷贝，防止截断半个汉字 */
         if (buf[n - 1] >= 0x81u && gbk_str[n] && n < maxb) {
             buf[n] = (u8)gbk_str[n];
             n++;
         }
     }
-    buf[n++] = 0xFFu;                  /* 文本结束符 0xFFFF */
+    if (n & 1u) { buf[n++] = 0x20u; }        /* 奇数字节补空格，保证整字对齐 */
+    buf[n++] = 0xFFu;                        /* 结束符 0xFFFF */
     buf[n++] = 0xFFu;
     vgus_wr_vp_raw(vp, buf, n);
 }
@@ -152,6 +157,8 @@ void vgus_poll(void)
     static u8  idx = 0;
     static u8  expect = 0;             /* 期望帧总长（含帧头） */
     u8  b;
+
+    if (g_screen_busy) { return; }   /* 透传中屏的回复直接给 PC */
 
     while (drv_rx_read(&g_rx_mo, &b, 1) == 1) {
         if (idx == 0 && b != 0xA5u) { continue; }

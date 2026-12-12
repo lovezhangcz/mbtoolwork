@@ -26,6 +26,7 @@
 #include "jig_proto.h"
 #include "vgus.h"
 #include "test_flow.h"
+#include "host_link.h"
 
 static OS_STK App_TaskStart_Stk[APP_TASKSTART_STK_SIZE];
 static OS_STK App_Sensor_Sample_Stk[APP_SENSOR_SAMPLE_STK_SIZE];
@@ -34,6 +35,7 @@ static OS_STK App_SystemSuperise_Stk[APP_SYSTEMSUPERISE_STK_SIZE];
 static OS_STK App_UsartProcess_Stk[APP_USART_PROCESS_STK_SIZE];
 static OS_STK App_BTDataProcess_Stk[APP_BTDATA_PROCESS_STK_SIZE];
 static OS_STK App_SPKFUNProcess_Stk[APP_SPKFUN_PROCESS_STK_SIZE];
+static OS_STK App_HostLink_Stk[APP_HOSTLINK_STK_SIZE];
 
 static void App_TaskStart(void *p_arg);
 
@@ -245,6 +247,9 @@ void App_TaskStart(void *p_arg)
     os_err = OSTASKCREATE(CUsartCommTask,      0, App_UsartProcess_Stk,    USART_PROCESS_TASK_PRIO);
     os_err = OSTASKCREATE(bluetoothtast,       0, App_BTDataProcess_Stk,   BTDATA_PROCESS_TASK_PRIO);
     os_err = OSTASKCREATE(spkworkingtast,      0, App_SPKFUNProcess_Stk,   SPKFUN_PROCESS_TASK_PRIO);
+
+    host_link_init();
+    os_err = OSTASKCREATE(host_link_task,       0, App_HostLink_Stk,        HOST_LINK_TASK_PRIO);
 
     for (;;) {
         OSTimeDly(100);                              /* 1s ÐÄÌø */

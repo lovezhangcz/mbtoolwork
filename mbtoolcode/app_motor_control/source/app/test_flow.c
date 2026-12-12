@@ -51,7 +51,6 @@ static tf_state_e s_state;
 static u16        s_tick;        /* 当前状态已停留 tick 数 */
 static u8         s_retry;       /* 通用重试计数 */
 static s32        s_mv[4];       /* 最近四路电压 mV */
-static u8         s_volt_done;   /* 电压检查已执行 */
 static u8         s_key1_evt, s_key2_evt;  /* 按键事件（消抖后） */
 static u32        s_elapse_10ms;           /* 本轮用时（10ms，PRE_CHECK 起 MOTOR_TEST 止） */
 static u16        s_cnt_done, s_cnt_pass, s_cnt_fail;  /* 产量计数（RAM，TODO(持久化)：可存 BKP/Flash） */
@@ -240,8 +239,6 @@ static void st_self_check(void)
         } else {
             tf_goto(TF_SELF_ERR);                /* ADC 或屏通信失败 */
         }
-    } else if (s_tick >= TMO_SELF_CHECK) {
-        tf_goto(TF_SELF_ERR);
     }
 }
 
@@ -287,15 +284,16 @@ static void st_power_on(void)
     if (s_tick == 1) {
         act_mb_power(1);                         /* 继电器吸合 */
     }
-    if (s_tick >= 100) {                         /* 1s 电压建立 */
+    if (s_tick >= 100) {                         /* 1s 后开始判电压建立 */
         if (ads131_read_mv(s_mv) && s_mv[ADS131_CH_BUS] > V_BUS_MIN) {
             tf_goto(TF_BOOT_DUT);
-        } else {
-            tf_fail_log(s_state, 0xFE, (s16)(s_mv[ADS131_CH_BUS] / 10));
-            tf_goto(TF_POWER_OFF);               /* 通电失败，安全收尾 */
+            return;
         }
     }
-    if (s_tick >= TMO_POWER_ON) { tf_goto(TF_POWER_OFF); }
+    if (s_tick >= TMO_POWER_ON) {                /* 5s 仍未建立 → 判失败 */
+        tf_fail_log(s_state, 0xFE, (s16)(s_mv[ADS131_CH_BUS] / 10));
+        tf_goto(TF_POWER_OFF);                   /* 通电失败，安全收尾 */
+    }
 }
 
 static void st_boot_dut(void)
@@ -338,9 +336,8 @@ static u8 volt_check_once(void)
 
 static void st_voltage_test(void)
 {
-    if (s_tick == 1) { s_volt_done = 1; (void)volt_check_once(); }
+    if (s_tick == 1) { (void)volt_check_once(); }
     if (s_tick >= 20) { tf_goto(TF_COMM_TEST); }         /* 200ms 完成 */
-    if (s_tick >= TMO_VOLTAGE) { tf_goto(TF_COMM_TEST); }
 }
 
 static void st_comm_test(void)
@@ -520,7 +517,6 @@ void test_flow_init(void)
 {
     s_state = TF_SELF_CHECK;
     s_tick = 0; s_retry = 0;
-    s_volt_done = 0;
     s_key1_evt = s_key2_evt = 0;
     g_tf_fail.cnt = 0;
     s_bz_times = 0;
@@ -562,4 +558,38 @@ void test_flow_run(void)
     }
     s_tick++;
     runled_toggle();                                     /* 运行灯心跳 10Hz→5Hz 闪烁 */
+}
+
+/* ================= UI 全量回填 =================
+ * 屏透传/重刷后调用：把主页上应当显示的量按当前内存状态重写一遍 */
+void test_flow_ui_reload(void)
+{
+    u8  i;
+    u16 w[16];
+
+    vgus_set_page(VGUS_PAGE_MAIN);
+    vgus_write_text(VP_STATE_TEXT, test_flow_state_text(), 31);
+    vgus_write_u16(VP_CNT_DONE, s_cnt_done);
+    vgus_write_u16(VP_CNT_PASS, s_cnt_pass);
+    vgus_write_u16(VP_CNT_FAIL, s_cnt_fail);
+    vgus_write_u16(VP_PROGRESS, (u16)test_flow_progress());
+    vgus_write_u16(VP_ELAPSED, (u16)s_elapse_10ms);
+    vgus_write_u16(VP_TOTAL_CUR, 0);
+    vgus_write_u16(VP_MOS_TEMP, 0);
+    vgus_write_text(VP_DUT_WARN, "----", 16);
+
+    if (g_jig_fin.valid) {
+        vgus_write_u16(VP_RESULT_ICON, g_jig_fin.result ? 1u : 2u);
+    } else {
+        vgus_write_u16(VP_RESULT_ICON, 0u);
+    }
+
+    for (i = 0; i < JIG_ITEM_NUM; i += 8) {          /* 每帧 8 项 */
+        u8 k, n = 0;
+        for (k = 0; k < 8 && (i + k) < JIG_ITEM_NUM; k++) {
+            w[n++] = (u16)g_jig_items[i + k].value;
+            w[n++] = g_jig_items[i + k].valid ? (g_jig_items[i + k].pass ? 1u : 2u) : 0u;
+        }
+        vgus_write_words((u16)(VP_ITEM_BASE + i * 2), w, n);
+    }
 }
