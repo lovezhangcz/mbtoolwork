@@ -1,0 +1,246 @@
+#include "stm32f10x.h"
+//#include "msgbufferopt.h"
+//#include "ComPackPro.h"
+#include "bbcpro.h"
+//#include "vartab.h"
+
+u16 BBXOR_MARK=0x00;
+u8 crcinpack(u8 *dbuf,u8 dtype,u8*ibuf,u8 tlen,u8 *obuf)
+{	u8 temi;
+	u16 crctem=0;
+	
+	*(obuf+0)=0x55;
+	*(obuf+1)=0xaa;
+	CRC_ResetDR();
+	*(obuf+2)=dtype;
+	CRC_CalcCRC((((*(obuf+2))<<24)|0x00ffffff));	
+	*(obuf+3)=*(dbuf+0);
+	CRC_CalcCRC((((*(obuf+3))<<24)|0x00ffffff));	
+	*(obuf+4)=*(dbuf+1);
+	CRC_CalcCRC((((*(obuf+4))<<24)|0x00ffffff));		
+	*(obuf+5)=*(dbuf+2);
+	CRC_CalcCRC((((*(obuf+5))<<24)|0x00ffffff));		
+	*(obuf+6)=*(dbuf+3);	
+	CRC_CalcCRC((((*(obuf+6))<<24)|0x00ffffff));	
+
+	*(obuf+3+4)=*(dbuf+0+4);
+	CRC_CalcCRC((((*(obuf+3+4))<<24)|0x00ffffff));	
+	*(obuf+4+4)=*(dbuf+1+4);
+	CRC_CalcCRC((((*(obuf+4+4))<<24)|0x00ffffff));		
+	*(obuf+5+4)=*(dbuf+2+4);
+	CRC_CalcCRC((((*(obuf+5+4))<<24)|0x00ffffff));		
+	*(obuf+6+4)=*(dbuf+3+4);	
+	CRC_CalcCRC((((*(obuf+6+4))<<24)|0x00ffffff));		
+
+	if(tlen>64)tlen=64;	
+	*(obuf+7+4)=tlen;
+	CRC_CalcCRC(((tlen<<24)|0x00ffffff));	
+	
+	for(temi=0;temi<tlen;temi++)
+	{
+		CRC_CalcCRC((((*(ibuf+temi))<<24)|0x00ffffff));
+		*(obuf+temi+8+4)=*(ibuf+temi);
+	}
+	
+	crctem=CRC_GetCRC()>>16;	
+	*(obuf+tlen+8+4)=(crctem)^BBXOR_MARK;
+	*(obuf+tlen+9+4)=(crctem>>8)^BBXOR_MARK;		
+	return 1;
+	
+}
+u8 crcexpack(u8 *ibuf,u16 *olen,u8 *obuf)
+{
+	u16 temi,tlen;
+	u16 crctem=0,crcin=0;	
+	u8 temlen;
+	if(*(ibuf+0)!=0x55) return 0;
+	if(*(ibuf+1)!=0xaa) return 0;
+
+	CRC_ResetDR();
+
+	CRC_CalcCRC(((*(ibuf+2))<<24)|0x00ffffff);//type
+	CRC_CalcCRC(((*(ibuf+3))<<24)|0x00ffffff);	
+	CRC_CalcCRC(((*(ibuf+4))<<24)|0x00ffffff);
+	CRC_CalcCRC(((*(ibuf+5))<<24)|0x00ffffff);	
+	CRC_CalcCRC(((*(ibuf+6))<<24)|0x00ffffff);
+
+	CRC_CalcCRC(((*(ibuf+3+4))<<24)|0x00ffffff);	
+	CRC_CalcCRC(((*(ibuf+4+4))<<24)|0x00ffffff);
+	CRC_CalcCRC(((*(ibuf+5+4))<<24)|0x00ffffff);	
+	CRC_CalcCRC(((*(ibuf+6+4))<<24)|0x00ffffff);
+
+	tlen=*(ibuf+7+4);
+
+	temlen=*(ibuf+7+4);
+	CRC_CalcCRC((temlen<<24)|0x00ffffff);	
+	//if(tlen>64) return 0;	
+	
+	if(ibuf[2]==0xdb)
+	{		
+		tlen|=ibuf[10]<<8;
+	}	
+	*olen=tlen;		
+	for(temi=0;temi<tlen;temi++)
+	{
+		CRC_CalcCRC(((*(ibuf+temi+8+4))<<24)|0x00ffffff);	
+		*(obuf+temi)=*(ibuf+temi+8+4);
+	}
+	crctem=(CRC_GetCRC()>>16)^BBXOR_MARK;
+	crcin=crctem^(*(ibuf+tlen+8+4)|((*(ibuf+tlen+9+4))<<8));
+	if(crcin)return 0;
+	return 1;
+}
+
+u8 bigpackbuf[512];
+void USART_USER_IRQ_BBIN(u8 *dbuf,u16 data_len)
+{
+	u16 i,tlen;
+	u8 type;
+
+	if(crcexpack(dbuf,&tlen,bigpackbuf)==0)return;	
+
+		DISPLAYPRO(dbuf);
+	
+	if(tlen==0)return;
+		
+
+	USART_USER_IRQ_BBAPP(bigpackbuf,tlen);
+
+
+}
+//void USART_USER_IRQ_BTCIN(u8 *dbuf,u16 data_len)
+//{
+//	u8 i,tlen,type;
+//	u8 tembuf[64];
+
+
+//	if(crcexpack(dbuf,&tlen,tembuf)==0)return;	
+
+//		DISPLAYPRO(dbuf);
+//	
+//	if(tlen==0)return;
+//		
+
+//	USART_USER_IRQ_CPPIN(tembuf,tlen);
+
+
+//}
+//void USART_USER_IRQ_BBIN_MINI(u8 *dbuf,u16 data_len)
+//{
+//	u8 i,tlen,type;
+//	u8 tembuf[64];
+
+
+//	if(crcexpack_mini(dbuf,&tlen,tembuf)==0)return;	
+
+//		DISPLAYPRO(dbuf);
+//	
+//	if(tlen==0)return;
+//		
+
+//	USART_USER_IRQ_BBAPP(tembuf,tlen);
+
+
+//}
+//void USART_USER_IRQ_BTCIN_MINI(u8 *dbuf,u16 data_len)
+//{
+//	u8 i,tlen,type;
+//	u8 tembuf[64];
+
+
+//	if(crcexpack_mini(dbuf,&tlen,tembuf)==0)return;	
+
+//		DISPLAYPRO(dbuf);
+//	
+//	if(tlen==0)return;
+//		
+
+//	USART_USER_IRQ_CPPIN(tembuf,tlen);
+
+
+//}
+//u8 DISPLAYSHOW(u8 *pbuf);
+//u8 BufferTxTrig_bb(u8 *data,u8 datalen);
+//u8 COMMSENDAPP(void);
+//void bbruning(void)	
+//{
+//	static u16 cpcnt=0;
+//	
+//	u8 stype=0;
+//	MSG_APPTYPE Msg_tx;
+//	u8 tembuf[64];
+//	u8 temdbuf[6+4];
+//	u8 tempmsglen=0;
+//	
+//	cpcnt++;	
+//	stype=DISPLAYSHOW(temdbuf);
+
+//	if(MsgBufVar.packlen>0)
+//	{
+//		tempmsglen=MsgBufVar.packlen;
+//		crcinpack(temdbuf,stype,(u8*)&MsgBufVar.packheadH,tempmsglen,tembuf);		
+//		MsgBufVar.packlen=0;
+//	}else 
+//	{	
+//		if(msgbufferget(&MsgBufOptAppUart,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;			
+//		else if(msgbufferget(&MsgBufOptBmsUart,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;					
+//		else if(msgbufferget(&MsgBufOptAppMain,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;	
+//		else if(msgbufferget(&MsgBufOptBmsMain,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;
+//		
+//		crcinpack(temdbuf,stype,Msg_tx.msgdata,tempmsglen,tembuf);	
+//	}	
+// 
+//	BufferTxTrig_bb(tembuf,tempmsglen+10+4);
+//	
+//	if(UsartDebugModeFlv_B)
+//	{
+//		if(cpcnt%4==3)dataope();	
+//	}else
+//	{
+//		if(cpcnt%4==1)COMMSENDAPP();
+//	}	
+//	
+//}
+//void bbruning_mini(void)	
+//{
+//	static u16 cpcnt=0;
+//	
+//	u8 stype=0;
+//	MSG_APPTYPE Msg_tx;
+//	u8 tembuf[64];
+//	u8 temdbuf[6+4];
+//	u8 tempmsglen=0;
+//	
+//	cpcnt++;	
+//	stype=DISPLAYSHOW(temdbuf);
+
+//	if(MsgBufVar.packlen>0)
+//	{
+//		tempmsglen=MsgBufVar.packlen;
+//		crcinpack_mini(temdbuf,stype,(u8*)&MsgBufVar.packheadH,tempmsglen,tembuf);		
+//		MsgBufVar.packlen=0;
+//	}else 
+//	{	
+//		if(msgbufferget(&MsgBufOptAppUart,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;			
+//		else if(msgbufferget(&MsgBufOptBmsUart,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;					
+//		else if(msgbufferget(&MsgBufOptAppMain,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;	
+//		else if(msgbufferget(&MsgBufOptBmsMain,&Msg_tx)==1)tempmsglen=Msg_tx.msglen;
+//		
+//		crcinpack_mini(temdbuf,stype,Msg_tx.msgdata,tempmsglen,tembuf);	
+//	}	
+// 
+//	BufferTxTrig_bb(tembuf,tempmsglen+10+4);
+//	
+//	if(UsartDebugModeFlv_B)
+//	{
+//		if(cpcnt%4==3)dataope();	
+//	}else
+//	{
+//		if(cpcnt%4==1)COMMSENDAPP();
+//	}	
+//	
+//}
+
+
+
+
