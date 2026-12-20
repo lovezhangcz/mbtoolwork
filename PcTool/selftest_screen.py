@@ -95,7 +95,7 @@ class FakeScreen(object):
     def _on_data(self, pkt):
         data, tail = pkt[:-2], pkt[-2:]
         v = S.crc16(data) if self.mode == 1 else S.sum16(data)
-        if tail != bytes([(v >> 8) & 0xFF, v & 0xFF]):
+        if tail != bytes([v & 0xFF, (v >> 8) & 0xFF]):
             self._tx(S.SUB_RSP, bytes([S.RSP_PACK_ERR]))
             return
         self.got.extend(data)
@@ -113,7 +113,16 @@ def main():
     ok = True
     tmp = tempfile.mkdtemp(prefix='vtc_')
 
-    # 1) 文件名规则
+    # 1) 厂家 CRC 独立样例：80 03 00 01 -> 数值 0x2418 -> 线路字节 18 24
+    crc_sample = bytes.fromhex('80 03 00 01')
+    crc_value = S.crc16(crc_sample)
+    crc_wire = bytes([crc_value & 0xFF, (crc_value >> 8) & 0xFF])
+    crc_ok = (crc_value == 0x2418 and crc_wire == b'\x18\x24')
+    print('VGUS CRC 厂家样例：值=0x%04X 线路=%s %s' % (
+        crc_value, crc_wire.hex(' ').upper(), 'OK' if crc_ok else 'FAIL'))
+    ok &= crc_ok
+
+    # 2) 文件名规则
     for name, want in [('VTc_Project.bin', True), ('VTc_Firmware.bin', True),
                        ('12.RIMG', True), ('abc.bin', False), ('VTc Project.bin', False)]:
         got, kind = S.valid_filename(os.path.join(tmp, name))

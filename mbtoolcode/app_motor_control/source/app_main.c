@@ -39,6 +39,12 @@ static OS_STK App_HostLink_Stk[APP_HOSTLINK_STK_SIZE];
 
 static void App_TaskStart(void *p_arg);
 
+/* Boot enables IWDG before jumping to APP (about 4.45 s at 40 kHz LSI). */
+static void App_WatchdogFeed(void)
+{
+    IWDG->KR = 0xAAAAu;
+}
+
 /**
   * @brief  NVIC configure
   * @retval None
@@ -74,7 +80,7 @@ void CSensorTask(void *p_arg)
         OSMboxPend(g_ptSensorUpdateMBox, 100, &err);
         if (++div >= 400) {                          /* 2kHz/400 = 5Hz */
             div = 0;
-            if (test_flow_state() == TF_WAIT_BOARD) {
+            if (!test_flow_manual() && test_flow_state() == TF_WAIT_BOARD) {
                 s32 mv[4];
                 if (ads131_read_mv(mv)) {
                     vgus_write_u16(VP_BUS_VOL, (u16)(mv[ADS131_CH_BUS] / 10));
@@ -119,7 +125,7 @@ void CSystemSuperiseTask(void *p_arg)
 
     while (1) {
         OSMboxPend(g_ptSystemSuperviseMBox, 100, &err);
-        __nop();
+        App_WatchdogFeed();                        /* 100 Hz system-supervision task. */
     }
 }
 
@@ -211,6 +217,8 @@ void spkworkingtast(void *p_arg)
 int main(void)
 {
     volatile CPU_INT08U os_err;
+
+    App_WatchdogFeed();                            /* Cover APP and OS initialization. */
 
     BSPNVICConfig();
 

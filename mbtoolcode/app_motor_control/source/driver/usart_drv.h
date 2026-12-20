@@ -19,6 +19,7 @@
 #include "my_type.h"
 
 #define DRV_RXBUF_SIZE   256
+#define DRV_RXBUF_MO     2048
 #define DRV_RXBUF_SP     2048   /* UART4 透传屏下载用：460800 下 20ms 累积约 920B，256B 必爆 */
 
 typedef struct {
@@ -28,6 +29,9 @@ typedef struct {
     volatile u16 rd;
     volatile u16 frame_len;   /* IDLE 中断置位：一帧空闲结束时的可读字节数 */
     volatile u8  idle_flag;
+    volatile u32 rx_count;    /* RXNE 累计收到的字节（含随后因缓冲满被丢弃的） */
+    volatile u32 drop_count;  /* 环形缓冲满而丢弃的新字节 */
+    volatile u32 err_count;   /* FE/NE/ORE/PE 硬件接收错误累计 */
 } drv_rx_t;
 
 /* 主板串口 USART2（PA2/PA3，115200 8N1） */
@@ -47,6 +51,8 @@ extern drv_rx_t g_rx_sp;
 
 /* 环形缓冲读取：返回读出字节数 */
 u16 drv_rx_read(drv_rx_t *rx, u8 *out, u16 maxlen);
+/* 丢弃当前未读数据；诊断计数保持累计，便于跨透传会话排障 */
+void drv_rx_flush(drv_rx_t *rx);
 
 #ifdef __cplusplus
 }

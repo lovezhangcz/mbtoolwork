@@ -538,6 +538,7 @@ class App(object):
 
     def _bridge_exit(self):
         """透传态下 MCU 只认 6 字节退出序列（不解析 HOST 帧）。"""
+        time.sleep(0.08)  # 新固件要求退出序列前有 50ms 空闲
         self._send_bytes(b'\xAA\x55\xAA\x55\x45\x58')
         self._log('-> AA 55 AA 55 45 58（退出透传序列）')
         time.sleep(0.3)

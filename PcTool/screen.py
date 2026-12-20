@@ -48,12 +48,16 @@ BAUD_MAP = {0: '当前', 1: 57600, 2: 115200, 3: 460800, 4: 576000, 5: 921600}
 PACK_DATA = 2048
 
 
-def crc16(data, crc=0):
-    """与 protocols.crc16 同一实现（poly 0x1021、初值 0、MSB first）。"""
+def crc16(data, crc=0xFFFF):
+    """VGUS ANSI/Modbus CRC16（poly 0xA001、初值 0xFFFF、LSB first）。
+
+    与 Boot 使用的 CRC16-CCITT 完全不同；厂家样例 80 03 00 01 的结果为
+    数值 0x2418，在线路上低字节先传，即 18 24。
+    """
     for b in data:
-        crc ^= (b << 8)
+        crc ^= b
         for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+            crc = ((crc >> 1) ^ 0xA001) & 0xFFFF if crc & 1 else (crc >> 1) & 0xFFFF
     return crc & 0xFFFF
 
 
@@ -68,7 +72,7 @@ def build(sub, payload=b'', crc_on=False):
     frame = SOF + bytes([ln]) + body
     if crc_on:
         c = crc16(frame[3:])
-        frame += bytes([(c >> 8) & 0xFF, c & 0xFF])
+        frame += bytes([c & 0xFF, (c >> 8) & 0xFF])
     return frame
 
 
@@ -249,7 +253,7 @@ class ScreenSession(object):
 
     def _pack_check(self, chunk, mode):
         v = crc16(chunk) if mode == 1 else sum16(chunk)
-        return bytes([(v >> 8) & 0xFF, v & 0xFF])
+        return bytes([v & 0xFF, (v >> 8) & 0xFF])
 
     # ---------------- 追加文件容量 ----------------
     def query_capacity(self):

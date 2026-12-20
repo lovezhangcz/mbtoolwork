@@ -34,7 +34,7 @@
 #endif
 
 //#define ApplicationAddress     				(uint32_t)(FLASH_BASE + 16 * PAGE_SIZE)//0x08008000
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 #define ApplicationAddress     				((uint32_t)0x08002800)/* 治具 HD 芯片固定保留 10KB Boot */
 #elif defined(MODEM_ZZ_DW)
 #define ApplicationAddress     				(uint32_t)(FLASH_BASE + 8 * PAGE_SIZE)//0x08004000

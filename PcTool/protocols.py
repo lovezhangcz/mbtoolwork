@@ -39,9 +39,24 @@ CMD_UPGRADE = 0x05
 CMD_INFO = 0x06
 CMD_VGUS_RAW = 0x10
 CMD_VGUS_READ = 0x11          # 直发 + 回读屏应答（0x91）
+CMD_MANUAL_MODE = 0x20        # 1=进入人工核对并全停，0=退出
+CMD_MANUAL_OUT = 0x21         # [输出ID, 0/1]；ID=0 为全部关闭
+CMD_MANUAL_IN = 0x22          # 读取实体按键、检测输入和实际输出状态
+CMD_ADC_DIAG = 0x23           # 人工模式下读取 ADS131 ID、DRDY 和连续两帧原始码
+CMD_ADC_REG = 0x24            # 人工模式下只读一个 ADS131 寄存器
+CMD_ADC_TRACE = 0x25          # 读取一次完整诊断过程中的逐帧响应字
+CMD_ADC_FRAME = 0x26          # 读取诊断时保存的完整 6×24 位 DOUT 帧
 
 RSP = {0x01: 0x81, 0x02: 0x82, 0x03: 0x83, 0x04: 0x84, 0x05: 0x85, 0x06: 0x86,
-       0x10: 0x91, 0x11: 0x91}
+       0x10: 0x91, 0x11: 0x91, 0x20: 0xA0, 0x21: 0xA1, 0x22: 0xA2,
+       0x23: 0xA3, 0x24: 0xA4, 0x25: 0xA5, 0x26: 0xA6}
+
+MANUAL_OUT_ALL_OFF = 0
+MANUAL_OUT_RELAY = 1
+MANUAL_OUT_POWER_KEY = 2
+MANUAL_OUT_LED1 = 3
+MANUAL_OUT_LED2 = 4
+MANUAL_OUT_LED3 = 5
 
 
 def host_frame(cmd, data=b''):

@@ -4,7 +4,7 @@
 #include "usartset.h"
 #include "GD32_ADD.h"
 
-#if defined(MODEM_ZZ_DW) || defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_DW) || defined(MODEM_ZZ_JIG)
 
 #define BOOTPRJFLG 1
 
@@ -147,7 +147,7 @@ void USART_Initial_u4(u32 baudrate)
 	NVIC_Init(&NVIC_InitStructure);
 #endif
 
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 	USART_Init_GD(UsartBase, &USART_InitStructure);
 #else
     USART_Init(UsartBase, &USART_InitStructure);

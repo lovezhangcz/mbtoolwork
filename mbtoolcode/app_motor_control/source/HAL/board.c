@@ -28,6 +28,10 @@ void board_gpio_init(void)
     GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
     GPIO_PinRemapConfig(GPIO_Remap_PD01, ENABLE);
 
+    /* 先预置全部危险输出和按键灯为低，再切换输出模式，避免启动毛刺。 */
+    GPIO_ResetBits(GPIOC, ACT_SW_PIN | ACT_MBON_PIN | KEY1_LED_PIN);
+    GPIO_ResetBits(GPIOB, KEY2_LED_PIN | KEY3_LED_PIN);
+
     /* ---- 输出：推挽 50MHz ---- */
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
@@ -149,7 +153,8 @@ void act_powerkey(u8 press)
 }
 u8 act_dut_online(void)
 {
-    return (GPIO_ReadInputDataBit(ACT_ON_PORT, ACT_ON_PIN) == Bit_SET) ? 1 : 0;
+    /* 实测：治具“上电”按键按下将 PC14 拉低；函数名为兼容现有调用暂保留。 */
+    return (GPIO_ReadInputDataBit(ACT_ON_PORT, ACT_ON_PIN) == Bit_RESET) ? 1 : 0;
 }
 u8 act_dischg_state(void)
 {

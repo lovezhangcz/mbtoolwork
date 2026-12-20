@@ -62,6 +62,7 @@ JLinkLog.txt
 build_output.txt
 
 # ---------- Python / PcTool ----------
+PcTool/logs/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -84,5 +85,6 @@ desktop.ini
 # 每次编译都会重写的临时目录内容（VTc_TEMP 里已入库的 0/1/2.RIMG 不受影响）
 JIG_SCREEN2/VTc_TEMP/*.BIN
 JIG_SCREEN2/VTc_TEMP/*.bin
+JIG_SCREEN2/VTc_TEMP/*.DZK
 # 串口在线下载用的工程包（VTc_Project*.bin，由 VGUS 编译产出，不入库）
 JIG_SCREEN2/VT_SET_VTc/

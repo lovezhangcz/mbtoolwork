@@ -3,11 +3,12 @@
   * @file    test_flow.h
   * @brief   测试流程状态机（依据 design/测试方案与接口定义_v0.2.md §3）
   *
-  *  状态序列：
-  *    SELF_CHECK → WAIT_BOARD → PRE_CHECK → POWER_ON → BOOT_DUT
-  *    → VOLTAGE_TEST → COMM_TEST → DATA_ACQ → MOTOR_TEST
-  *    → RESULT → POWER_OFF → WAIT_BOARD ...
-  *  任意状态 KEY2(取消) → POWER_OFF；自检失败 → SELF_ERR 停机
+  *  基本版状态序列（枚举值保持不变）：
+  *    自检 → 等待启动 → 上电前 ADC 留样 → PC15 继电器供电
+  *    → PC14 上电键确认并松开 → PC13 模拟开机 → 四路 ADC 留样
+  *    → 串口握手与数据交互 → 结果 → 断电并观察 PD0 → 等待启动
+  *  基本版不进入电机测试，不按未校准的模拟量门限判合格。
+  *  测试中途 KEY2(取消) → POWER_OFF；自检失败 → SELF_ERR 停机。
   *
   *  由 CMotionTask 以 10ms 周期调用 test_flow_run()。
   ******************************************************************************
@@ -54,6 +55,9 @@ tf_state_e  test_flow_state(void);
 u8          test_flow_progress(void);     /* 0~100，供进度条 */
 const char *test_flow_state_text(void);   /* 当前状态中文文本 */
 void        test_flow_key(u8 idx);
+/* 上位机人工核对：冻结自动测试，退出时安全关闭输出并回到等待放板 */
+void        test_flow_set_manual(u8 on);
+u8          test_flow_manual(void);
 /* 屏被重刷/重连后，把主页静态字段和 34 项结果全量回填一遍 */
 void        test_flow_ui_reload(void);        /* 注入按键事件：1=KEY1 2=KEY2（触摸键复用实体键语义） */
 

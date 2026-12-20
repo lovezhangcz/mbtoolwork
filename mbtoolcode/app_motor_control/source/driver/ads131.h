@@ -39,6 +39,14 @@ typedef enum {
    返回 1=通信正常，0=失败（id 为读到的原始 ID 寄存器值，可用于诊断） */
 u8 ads131_init(u16 *id);
 
+/* 人工诊断：只读寄存器，以及最近一次数据帧的命令响应字 */
+u8 ads131_read_reg(u8 addr, u16 *value);
+u16 ads131_last_response(void);
+u8 ads131_response_trace(u16 trace[8]);
+/* 保存并读取人工诊断第二次采样的完整 6 字帧，避免后台采样覆盖。 */
+void ads131_save_diag_frame(void);
+void ads131_get_diag_frame(u32 frame[6]);
+
 /* 读取一次全部 4 通道原始值（24bit 有符号，已符号扩展到 s32）。
    返回 1=成功，0=超时（ADC 无响应） */
 u8 ads131_read_raw(s32 raw[4]);

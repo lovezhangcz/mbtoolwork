@@ -4,7 +4,7 @@
 
 //#define ApplicationAddress  (0x8002800)
 
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 #define DIS_FWDATA_ADDR_ERA_START 	(0x8002800)
 #define DIS_FWDATA_ADDR_START 	(0x8002800)
 #define DIS_FWDATA_PACKNUM_MAX	15616 /* 0x3D000字节：0x08002800~0x0803F7FF */

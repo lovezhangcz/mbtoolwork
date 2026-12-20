@@ -57,6 +57,11 @@ uint32_t g_updateSize;
 volatile u32 g_tick500hz=0;
 u32 thisstaticcnt;
 u32 g_tick500hz_main;
+#if defined(MODEM_ZZ_JIG)
+/* 最近一个有效升级协议帧的时标；由 UART4 接收中断更新。 */
+volatile u32 g_boot_rx_tick=0;
+volatile u8 g_boot_rx_seen=0;
+#endif
 #define DIS_CC_CNT_BASE 150
 #define DIS_CC_CNT_EACH 30
 
@@ -89,9 +94,9 @@ u8 usartsendbuffer_app[21]={0};
 char soft_version[5]={'0','1','0','0',0};
 // ---- 型号清单：ZZ 双驱(DW) / ZZ 单驱(SW) / 治具(JIG) ----
 
-#if defined(MODEM_KS_JIG)
-	char soft_mode[]={'K','S','-','J','I','G',0};
-	__attribute__((at(0x8001300))) const char BootSoftVersion[]="BootSoftVersion-Date-20261217--Model-KS-JIG____GD32F103RC";
+#if defined(MODEM_ZZ_JIG)
+	char soft_mode[]={'Z','Z','-','J','I','G',0};
+	__attribute__((at(0x8001300))) const char BootSoftVersion[]="BootSoftVersion-Date-20261218--Model-ZZ-JIG____GD32F103RC";
 #elif defined(MODEM_ZZ_DW)
 	char soft_mode[]={'Z','Z','-','D','W',0};
 	__attribute__((at(0x8001300))) const char BootSoftVersion[]="BootSoftVersion-Date-20261129--Model-ZZ-DW____CH32F103CP";
@@ -102,7 +107,7 @@ char soft_version[5]={'0','1','0','0',0};
 
 #define SPK_MUTE 0
 
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 #define APP_END_INDX_ADDRESS  0x08004800
 #define APP_END_CHECK_VALUE   0x145089BD
 #define APP_SIGN_CHECK_VALUE  0x14500301
@@ -111,7 +116,7 @@ char soft_version[5]={'0','1','0','0',0};
 
 u8 appcompletcheck(void)
 {
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 	/* 与 app_metadata.c 保持一致：末尾标记、升级标志、机型签名。 */
 	u32 *indxaddr=(u32*)APP_END_INDX_ADDRESS;
 	u32 *psign=(u32*)(APP_END_INDX_ADDRESS+20);
@@ -147,7 +152,7 @@ void IWDG_Init(u8 prer,u16 rlr)
 
 //__attribute__((at(0x8002700))) const char SERIERNUM[20]={0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff,0xff};
 	
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 	#define SPEAKERPORT_RCC 			RCC_APB2Periph_GPIOA
 	#define SPEAKERPORT 			GPIOA
 	#define SPEAKERPIN 				GPIO_Pin_8
@@ -195,7 +200,7 @@ void IWDG_Init(u8 prer,u16 rlr)
 #endif
 
 
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 	#define Program_Mark_ADDR  0x08004804
 #elif defined(MODEM_ZZ_DW)
 	#define Program_Mark_ADDR  0x0803D000
@@ -294,6 +299,10 @@ void USART_USER_IRQ_BBAPP(u8 *pdata,u16 dlen)
 {
 	if(pdata[16]==0x70)
 	{
+#if defined(MODEM_ZZ_JIG)
+		g_boot_rx_tick=g_tick500hz;
+		g_boot_rx_seen=1;
+#endif
 		dis_update_pro(pdata,dlen);
 	}else if(pdata[16]==0x9b)
 	{
@@ -307,6 +316,10 @@ int main(void)
 {
 //	RCC_InternalConfiguration();
 	NVIC_Configuration();
+#if defined(MODEM_ZZ_JIG)
+	/* 复位后最先固定危险输出，避免跳 Boot 时继电器、开机键和按键灯误动作。 */
+	LockInit();
+#endif
 	
 		hall_ini();
 	
@@ -422,27 +435,35 @@ void NVIC_Configuration(void)
     NVIC_PriorityGroupConfig(NVIC_PriorityGroup_2);//优先级设置  全为抢占式优先级
 }
 void speaker(int on){
+#if defined(MODEM_ZZ_JIG)
+	/* 治具 Boot 不驱动蜂鸣器 PA8。 */
+	(void)on;
+#else
 	if (on) {
 		GPIO_SetBits(SPEAKERPORT, SPEAKERPIN);
 	}else {
 		GPIO_ResetBits(SPEAKERPORT, SPEAKERPIN);
 	}
+#endif
 }
 void speakerInit(void)
 {
-    GPIO_InitTypeDef GPIO_InitStructure;
-		RCC_APB2PeriphClockCmd( SPEAKERPORT_RCC|RCC_APB2Periph_GPIOB|RCC_APB2Periph_GPIOC|RCC_APB2Periph_AFIO, ENABLE);
-		GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
-		GPIO_PinRemapConfig(GPIO_Remap_PD01,ENABLE);
-	#if defined(MODEM_KS_JIG)
-	/* 治具：蜂鸣器 PA8、运行灯 PA9，禁止整端口 DeInit。 */
+#if defined(MODEM_ZZ_JIG)
+	/* 历史函数名保留；治具 Boot 只初始化运行灯 PA9。 */
+	GPIO_InitTypeDef GPIO_InitStructure;
+	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA, ENABLE);
 	GPIO_StructInit(&GPIO_InitStructure);
-	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_8|GPIO_Pin_9;
-	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_Out_PP;
-	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_10MHz;
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_9;
+	GPIO_InitStructure.GPIO_Mode=GPIO_Mode_Out_PP;
+	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_10MHz;
 	GPIO_Init(GPIOA, &GPIO_InitStructure);
-	GPIO_ResetBits(GPIOA,GPIO_Pin_8|GPIO_Pin_9);
-	#elif SPK_MUTE==0
+	GPIO_ResetBits(GPIOA, GPIO_Pin_9);
+#else
+    GPIO_InitTypeDef GPIO_InitStructure;
+	RCC_APB2PeriphClockCmd( SPEAKERPORT_RCC|RCC_APB2Periph_GPIOB|RCC_APB2Periph_GPIOC|RCC_APB2Periph_AFIO, ENABLE);
+	GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
+	GPIO_PinRemapConfig(GPIO_Remap_PD01,ENABLE);
+	#if SPK_MUTE==0
 	  GPIO_DeInit(SPEAKERPORT);
 		GPIO_StructInit(&GPIO_InitStructure);
 		GPIO_InitStructure.GPIO_Pin = SPEAKERPIN;//蜂鸣器
@@ -461,11 +482,26 @@ void speakerInit(void)
 	GPIO_ResetBits(GPIOA,GPIO_Pin_15);
 	GPIO_ResetBits(GPIOC,GPIO_Pin_12);	
 	#endif
+#endif
 }
 void LockInit(void)
 {
-#if defined(MODEM_KS_JIG)
-	/* 治具没有电源自锁，绝不能驱动原工程的 PC13/PC14。 */
+#if defined(MODEM_ZZ_JIG)
+	/* 治具没有电源自锁；仅固定必要的安全输出，PC14 等其他 IO 保持复位态。 */
+	GPIO_InitTypeDef GPIO_InitStructure;
+	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC, ENABLE);
+
+	/* 先写低 ODR 再切换推挽输出：PC13 开机键、PC15 继电器、三路灯全部无效。 */
+	GPIO_ResetBits(GPIOC, GPIO_Pin_13 | GPIO_Pin_15 | GPIO_Pin_7);
+	GPIO_ResetBits(GPIOB, GPIO_Pin_13 | GPIO_Pin_15);
+	GPIO_StructInit(&GPIO_InitStructure);
+	GPIO_InitStructure.GPIO_Mode=GPIO_Mode_Out_PP;
+	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_2MHz;
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_15 | GPIO_Pin_7;
+	GPIO_Init(GPIOC, &GPIO_InitStructure);
+	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_10MHz;
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_15;
+	GPIO_Init(GPIOB, &GPIO_InitStructure);
 	return;
 #else
     GPIO_InitTypeDef GPIO_InitStructure;
@@ -488,23 +524,18 @@ void LockInit(void)
 }
 u8 Hall_ReadState(void)
 {
-#if defined(MODEM_KS_JIG)
-	/* KEY3(PB12) 低有效，按住上电进入升级等待。 */
-	return (GPIO_ReadInputDataBit(GPIOB,GPIO_Pin_12)==Bit_RESET)?0x07:0x00;
+#if defined(MODEM_ZZ_JIG)
+	/* 治具只由升级标记进入 Boot，不读取或配置额外按键 IO。 */
+	return 1;
 #else
 	return 1;
 #endif
 }
 void hall_ini(void)
 {
-#if defined(MODEM_KS_JIG)
-	GPIO_InitTypeDef GPIO_InitStructure;
-	RCC_APB2PeriphClockCmd(RCC_APB2Periph_AFIO|RCC_APB2Periph_GPIOB, ENABLE);
-	GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
-	GPIO_InitStructure.GPIO_Pin = GPIO_Pin_12;
-	GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
-	GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
-	GPIO_Init(GPIOB, &GPIO_InitStructure);
+#if defined(MODEM_ZZ_JIG)
+	/* 治具 Boot 无霍尔、按键或备份域 IO 初始化。 */
+	return;
 #else
 	/* ZZ: no hall sensor; marker-driven only. JTAG off + backup domain safe */
 	RCC_APB2PeriphClockCmd(RCC_APB2Periph_AFIO, ENABLE);
@@ -549,7 +580,10 @@ void Time3Init(void)											//
 void Time3Close(void){
 	TIM_Cmd(TIM3,DISABLE);	
 	TIM_ITConfig(TIM3,TIM_IT_Update,DISABLE);//20190417这个不处理容易引起跳转后残留中断死机
-	TIM_ClearITPendingBit(TIM3 , TIM_FLAG_Update); 	
+	TIM_ClearITPendingBit(TIM3 , TIM_FLAG_Update);
+#if defined(MODEM_ZZ_JIG)
+	GPIO_ResetBits(GPIOA,GPIO_Pin_9);
+#endif
 }
 
 u8 spk_req=0;
@@ -558,7 +592,13 @@ void TIM3_IRQHandler(void)
 {
 	if(TIM_GetITStatus(TIM3 , TIM_IT_Update) != RESET ) {     
 		TIM_ClearITPendingBit(TIM3 , TIM_FLAG_Update); 
-		g_tick500hz++;	
+		g_tick500hz++;
+#if defined(MODEM_ZZ_JIG)
+		/* 100ms 更新一次运行灯；不扫描按键、不驱动蜂鸣器。 */
+		if(g_tick500hz%50==0){
+			led_control();
+		}
+#else
 		key_scan();	
 		if(g_tick500hz%100==0){
 			led_control();
@@ -591,10 +631,11 @@ void TIM3_IRQHandler(void)
 				lastwaitflg=hall_boot_waitflg;
 			}			
 		}
+#endif
 	}
 }
 void key_scan(void){
-#if defined(MODEM_KS_JIG)
+#if defined(MODEM_ZZ_JIG)
 	/* 治具无长按关机逻辑。 */
 	return;
 #else
@@ -627,16 +668,24 @@ void key_scan(void){
 #define DSP_CODE_e 0x7B
 #define DSP_CODE_U 0x3E
 #define DSP_CODE_H 0x76
-#if !defined(MODEM_KS_JIG)
+#if !defined(MODEM_ZZ_JIG)
 static unsigned char TM16_Display_buf[10]={0x3F,0x6,0x5B,0x4F,0x66,0x6D,0x7D,0x7,0x7F,0x6F};
 #endif
 
 u8 displaybybte[2]={0,0};
 
 void led_control(void){
-#if defined(MODEM_KS_JIG)
-	/* 治具升级等待/升级中，运行灯 PA9 以约 2.5Hz 闪烁。 */
-	if(g_tick500hz%200<100)GPIO_SetBits(GPIOA,GPIO_Pin_9);else GPIO_ResetBits(GPIOA,GPIO_Pin_9);
+#if defined(MODEM_ZZ_JIG)
+	u32 phase=g_tick500hz%1000;
+	u8 on;
+	if(g_boot_rx_seen && (g_tick500hz-g_boot_rx_tick)<=500){
+		/* 升级活动：100ms 亮 / 100ms 灭，连续快闪（5Hz）。 */
+		on=(g_tick500hz%100<50)?1:0;
+	}else{
+		/* Boot 等待：每 2 秒双闪，亮100ms、间隔100ms，其余熄灭。 */
+		on=(phase<50 || (phase>=100 && phase<150))?1:0;
+	}
+	if(on)GPIO_SetBits(GPIOA,GPIO_Pin_9);else GPIO_ResetBits(GPIOA,GPIO_Pin_9);
 #else
 	int rate = DisDataPool.dispc;//g_updateSize*100/g_fileSize;
 

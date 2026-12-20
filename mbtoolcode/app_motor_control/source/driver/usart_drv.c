@@ -11,11 +11,11 @@
 #include "usart_drv.h"
 
 static u8 s_buf_mb[DRV_RXBUF_SIZE];
-static u8 s_buf_mo[DRV_RXBUF_SIZE];
+static u8 s_buf_mo[DRV_RXBUF_MO];
 static u8 s_buf_sp[DRV_RXBUF_SP];
 
 drv_rx_t g_rx_mb = { s_buf_mb, DRV_RXBUF_SIZE, 0, 0, 0, 0 };
-drv_rx_t g_rx_mo = { s_buf_mo, DRV_RXBUF_SIZE, 0, 0, 0, 0 };
+drv_rx_t g_rx_mo = { s_buf_mo, DRV_RXBUF_MO,   0, 0, 0, 0 };
 drv_rx_t g_rx_sp = { s_buf_sp, DRV_RXBUF_SP,  0, 0, 0, 0 };
 
 u16 drv_rx_read(drv_rx_t *rx, u8 *out, u16 maxlen)
@@ -28,13 +28,22 @@ u16 drv_rx_read(drv_rx_t *rx, u8 *out, u16 maxlen)
     return n;
 }
 
-/* 环形缓冲写入：满则丢弃新字节 */
+void drv_rx_flush(drv_rx_t *rx)
+{
+    rx->rd = rx->wr;
+    rx->frame_len = 0;
+    rx->idle_flag = 0;
+}
+
+/* 环形缓冲写入：满则丢弃新字节并计数 */
 static void drv_rx_put(drv_rx_t *rx, u8 d)
 {
     u16 next = (u16)((rx->wr + 1) % rx->cap);
     if (next != rx->rd) {
         rx->buf[rx->wr] = d;
         rx->wr = next;
+    } else {
+        rx->drop_count++;
     }
 }
 
@@ -132,8 +141,15 @@ void usart_sp_send(const u8 *data, u16 len)
 /* ================= 中断服务 ================= */
 static void rx_irq_handler(USART_TypeDef *uart, drv_rx_t *rx)
 {
+    if (USART_GetFlagStatus(uart, USART_FLAG_FE) == SET ||
+        USART_GetFlagStatus(uart, USART_FLAG_NE) == SET ||
+        USART_GetFlagStatus(uart, USART_FLAG_ORE) == SET ||
+        USART_GetFlagStatus(uart, USART_FLAG_PE) == SET) {
+        rx->err_count++;
+    }
     if (USART_GetITStatus(uart, USART_IT_RXNE) == SET) {
         u8 d = (u8)USART_ReceiveData(uart);
+        rx->rx_count++;
         drv_rx_put(rx, d);
     }
     if (USART_GetITStatus(uart, USART_IT_IDLE) == SET) {

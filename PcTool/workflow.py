@@ -67,6 +67,13 @@ class Flow(object):
         self.iap = None
         self.scr = None
         self.raw = bytearray()
+        self.screen_tx = bytearray()       # 本次透传实际交给 MCU 的屏数据（不含退出序列）
+        self.last_status = None
+
+    def send_screen(self, data):
+        """透传发送统一入口，供退出后的 MCU/PC 内容校验比对。"""
+        self.screen_tx.extend(data)
+        self.link.send(data)
 
     # ---------------- 数据入口（GUI 把收到的字节都丢这里）----------------
     def feed(self, data):
@@ -133,16 +140,20 @@ class Flow(object):
         return ver if (good or not expect) else None
 
     # ---------------- ③ 屏下载 ----------------
-    def step_screen_download(self, files, baud_code=2, crc_on=False, mode=1):
+    def step_screen_download(self, files, baud_code=2, crc_on=False, mode=1,
+                             end_command=True):
         self.log('== ③ 屏工程下载 ==')
         pl = self.host.req(P.CMD_BRIDGE, bytes([baud_code]), timeout=1.5, retry=5)
         if pl is None:
             self.log('!! 未收到 0x82，透传未建立')
             return False
         self.log('MCU 已进透传，屏侧波特率码 %d' % baud_code)
-        time.sleep(0.3)
+        self.screen_tx = bytearray()
+        self.last_status = None
+        self.log('保持透传静默 3.3s，让屏退出可能残留的下载状态…')
+        time.sleep(3.3)
 
-        sess = S.ScreenSession(self.link.send, self.log, crc_on=crc_on)
+        sess = S.ScreenSession(self.send_screen, self.log, crc_on=crc_on)
         self.scr = sess
         self.raw = bytearray()
         try:
@@ -151,8 +162,11 @@ class Flow(object):
             for p in files:
                 if not sess.download(p, progress=self.progress, mode=mode):
                     return False
-            sess.finish()
-            self.log('屏正在重启，等 3s…')
+            if end_command:
+                sess.finish()
+                self.log('屏正在重启，等 3s…')
+            else:
+                self.log('当前屏固件不支持 850506；等待 3s 无数据超时自动重启…')
             time.sleep(3.0)
         finally:
             pass
@@ -165,7 +179,7 @@ class Flow(object):
         for k in range(3):
             self.raw = bytearray()
             # 屏内核版本：0x81 读 0x0000
-            self.link.send(b'\xA5\x5A\x03\x81\x00\x01')
+            self.send_screen(b'\xA5\x5A\x03\x81\x00\x01')
             time.sleep(0.8)
             ver = self._pick_ver(bytes(self.raw))
             if ver:
@@ -201,16 +215,33 @@ class Flow(object):
     def step_close(self):
         self.log('== ⑤ 退出透传 ==')
         self.scr = None
-        # MCU 在透传态只认 6 字节退出序列，不解析 HOST 帧，所以必须发裸序列
+        # MCU 在透传态只认 6 字节退出序列，不解析 HOST 帧，所以必须发裸序列。
+        # 新固件要求序列前有 50ms 空闲，避免屏工程二进制中的相同字节误退出。
+        time.sleep(0.08)
         self.link.send(b'\xAA\x55\xAA\x55\x45\x58')
         time.sleep(0.5)
         pl = self.host.req(P.CMD_STATUS, timeout=1.5, retry=5)
         if pl is None:
             self.log('!! 退出后 STATUS 无应答')
             return False
+        self.last_status = pl
         self.log('透传状态=%d 波特率码=%d 发%dB 收%dB'
                  % (pl[0], pl[1], int.from_bytes(pl[2:6], 'little'),
                     int.from_bytes(pl[6:10], 'little')))
+        if len(pl) >= 26:
+            self.log('屏口硬件收%dB 缓冲丢弃%dB 接收错误%d次；UART4缓冲丢弃%dB'
+                     % tuple(int.from_bytes(pl[o:o + 4], 'little')
+                             for o in (10, 14, 18, 22)))
+        if len(pl) >= 32:
+            data = bytes(self.screen_tx)
+            mcu = tuple(int.from_bytes(pl[o:o + 2], 'little') for o in (26, 28, 30))
+            pc = (S.sum16(data), S.crc16(data), P.crc16(data))
+            self.log('透传内容校验 MCU：SUM=%04X A001=%04X 1021=%04X' % mcu)
+            self.log('透传内容校验 PC ：SUM=%04X A001=%04X 1021=%04X' % pc)
+            if int.from_bytes(pl[2:6], 'little') != len(data) or mcu != pc:
+                self.log('!! MCU 实际转发内容与 PC 发送流不一致')
+                return False
+            self.log('透传内容逐字节一致：通过')
         if pl[0] != 0:
             self.log('!! 仍在透传态（序列未生效？）')
             return False

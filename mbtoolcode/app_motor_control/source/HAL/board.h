@@ -67,7 +67,7 @@
 
 /* ================= 上电/放电控制与检测（经 U20/U21 隔离） ===============
  * MCU_ACT_SW     PC13 输出：模拟被测板开机键（B->A 方向）
- * MCU_ACT_ON     PC14 输入：被测板已启动检测（A->B 方向）
+ * MCU_ACT_ON     PC14 输入：治具“上电”按键检测（A->B 方向，低有效）
  * MCU_ACT_MB_ON  PC15 输出：被测板通电控制（B->A 方向）
  * MCU_ACT_DISCHG PD0  输入：放电状态回读（A->B 方向，需 PD0 重映射）      */
 #define ACT_SW_PORT     GPIOC
@@ -112,7 +112,7 @@ void runled_set(u8 on);
 /* 上电控制 */
 void act_mb_power(u8 on);   /* 1=继电器吸合给被测板通电 */
 void act_powerkey(u8 press);/* 1=模拟按下被测板开机键 */
-u8   act_dut_online(void);  /* 读 ACT_ON：被测板是否已启动 */
+u8   act_dut_online(void);  /* 读 ACT_ON：1=上电键按下（低有效），函数名暂保留 */
 u8   act_dischg_state(void);/* 读 ACT_DISCHG 放电状态 */
 
 /* 面板按键（低有效，返回 1=按下）与按键灯 */
