@@ -88,8 +88,8 @@ def verify_gui_and_frames():
     for widget in app.io_buttons:
         assert str(widget.cget("state")) == "disabled"
     assert str(app.stop_button.cget("state")) == "disabled"
-    assert len(app.check_vars) == 108            # 原有 18 + 显示 90
-    assert app.confirm_text.get() == "人工确认：0 / 108"
+    assert len(app.check_vars) == 109            # 原有 19 + 显示 90
+    assert app.confirm_text.get() == "人工确认：0 / 109"
 
     app.connected = True
     app.manual_ready = True

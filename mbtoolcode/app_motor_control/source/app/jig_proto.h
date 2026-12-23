@@ -36,6 +36,7 @@
 
 /* 主板现成命令（沿用） */
 #define JIG_CMD_VER_REQ    0x9Bu   /* 读机型版本（回 0xBB 并开启周期上传） */
+#define JIG_CMD_VER_RSP    0xBBu   /* 主板原生版本应答（结尾为文本校验，不是 5A55） */
 #define JIG_CMD_BEEP       0x88u   /* 被测板蜂鸣 */
 
 #define JIG_ITEM_NUM       34      /* 测试项总数（索引 0~33） */

@@ -45,18 +45,19 @@ def main():
     app._on_host(P.RSP[P.CMD_MANUAL_MODE], b"\x01")
     assert app.manual_ready
 
-    # KEY1/KEY3 按下，继电器、KEY1 灯、KEY3 灯有效，其它关闭。
-    app._on_host(P.RSP[P.CMD_MANUAL_IN], bytes([1, 0b101, 1, 0, 0b00010101]))
+    # 测试键/KEY1/KEY3 按下，PC13 继电器、KEY1/KEY3/测试灯有效。
+    app._on_host(P.RSP[P.CMD_MANUAL_IN], bytes([1, 0b1101, 1, 0, 0b00110101]))
     assert app.input_labels[0]["text"] == "按下"
     assert app.input_labels[1]["text"] == "松开"
     assert app.input_labels[2]["text"] == "按下"
+    assert app.input_labels[3]["text"] == "按下"
     assert app.output_labels[P.MANUAL_OUT_RELAY]["text"] == "吸合"
-    assert app.output_labels[P.MANUAL_OUT_POWER_KEY]["text"] == "松开"
     assert app.output_labels[P.MANUAL_OUT_LED1]["text"] == "亮"
     assert app.output_labels[P.MANUAL_OUT_LED2]["text"] == "灭"
     assert app.output_labels[P.MANUAL_OUT_LED3]["text"] == "亮"
-    assert app.dut_label["text"] == "已启动"
-    assert app.dischg_label["text"] == "无效"
+    assert app.output_labels[P.MANUAL_OUT_TEST_LED]["text"] == "亮"
+    assert app.dut_label["text"] == "按下"
+    assert app.dischg_label["text"] == "低"
 
     # 操作灯输出与全停，检查实际 HOST 帧。
     app._set_output(P.MANUAL_OUT_LED2, 1)
@@ -121,15 +122,15 @@ def main():
     assert app.analog_value_labels[3]["text"] == "3.300 V"
     assert app.analog_word_labels[0]["text"] == "字：4200"
 
-    # 人工勾选统计。
+    # 人工勾选统计：新增测试键后共 109 项。
     app.check_vars["out1"].set(True)
     app.check_vars["key1"].set(True)
     app._update_confirm()
-    assert app.confirm_text.get() == "人工确认：2 / 108"
+    assert app.confirm_text.get() == "人工确认：2 / 109"
 
     # 模拟最终全停回读，保持截图处于安全状态。
     app._on_host(P.RSP[P.CMD_MANUAL_IN], bytes([1, 0, 0, 0, 0]))
-    app.version_text.set("固件：v1.0.5（仿真）")
+    app.version_text.set("固件：v1.0.20（仿真）")
     app._log("GUI 自测：输出命令、按键回显、GPIO 状态和全停均通过")
     root.update_idletasks()
     root.update()

@@ -1,8 +1,8 @@
 /**
   ******************************************************************************
   * @file    board.h
-  * @brief   治具主板引脚定义与板级接口（依据 SCH_Schematic1_2024-09-01，
-  *          已按"网络名在引脚线上方"规则逐坐标核对 V2.0）
+  * @brief   治具主板引脚定义与板级接口（依据 2026-12-23 最新网表及功能确认）
+  *          调试版：PC15/PD0 因 U21 方向反，固定下拉输入，不作输出。
   *          MCU: GD32F103RCT6 (LQFP64)
   ******************************************************************************
   */
@@ -41,7 +41,7 @@
 
 /* ================= 采样 SPI（经 U4/U5/U6 隔离，接 ADS131M04） ============
  * 正好是硬件 SPI1 引脚：SCK=PA5 MISO=PA6 MOSI=PA7，CS=PB0(软件控制)
- * CLKIN=PC5（无定时器通道，采样突发期内软件翻转）
+ * CLKIN=PC5（TIM4 update + DMA1_CH7 连续产生约 2MHz 时钟）
  * DRDY =PC4（网络名 MCU_GPIO，接 ADS131M04 的 DRDY#）                    */
 #define ADC_SPI         SPI1
 #define ADC_SCLK_PORT   GPIOA
@@ -65,11 +65,11 @@
 #define RUNLED_PORT     GPIOA
 #define RUNLED_PIN      GPIO_Pin_9
 
-/* ================= 上电/放电控制与检测（经 U20/U21 隔离） ===============
- * MCU_ACT_SW     PC13 输出：模拟被测板开机键（B->A 方向）
- * MCU_ACT_ON     PC14 输入：治具“上电”按键检测（A->B 方向，低有效）
- * MCU_ACT_MB_ON  PC15 输出：被测板通电控制（B->A 方向）
- * MCU_ACT_DISCHG PD0  输入：放电状态回读（A->B 方向，需 PD0 重映射）      */
+/* ================= 上电控制及暂不可用输出（经 U20/U21 隔离） ============
+ * MCU_ACT_SW     PC13 输出：被测主板供电继电器，高有效。
+ * MCU_ACT_ON     PC14 输入：治具“上电”按键检测，低有效。
+ * MCU_ACT_MB_ON  PC15 目标为主板开机键输出，但 U21 方向反，调试版固定下拉输入。
+ * MCU_ACT_DISCHG PD0  目标为放电输出，但 U21 方向反，调试版固定下拉输入。 */
 #define ACT_SW_PORT     GPIOC
 #define ACT_SW_PIN      GPIO_Pin_13
 #define ACT_ON_PORT     GPIOC
@@ -97,6 +97,12 @@
 #define KEY3_LED_PORT   GPIOB
 #define KEY3_LED_PIN    GPIO_Pin_13
 
+/* ================= 专用测试键灯组合（经 U26 隔离） ===================== */
+#define TEST_KEY_PORT     GPIOC
+#define TEST_KEY_PIN      GPIO_Pin_2
+#define TEST_LED_PORT     GPIOC
+#define TEST_LED_PIN      GPIO_Pin_1
+
 /* ================= 板级接口函数 ================= */
 void board_gpio_init(void);
 
@@ -109,11 +115,15 @@ void buzzer_beep(u16 ms);   /* 简易阻塞鸣叫，仅自检等低频场景用 */
 void runled_toggle(void);
 void runled_set(u8 on);
 
-/* 上电控制 */
-void act_mb_power(u8 on);   /* 1=继电器吸合给被测板通电 */
-void act_powerkey(u8 press);/* 1=模拟按下被测板开机键 */
-u8   act_dut_online(void);  /* 读 ACT_ON：1=上电键按下（低有效），函数名暂保留 */
-u8   act_dischg_state(void);/* 读 ACT_DISCHG 放电状态 */
+/* 上电控制：PC13 主供电；PC15 在调试硬件上禁止输出。 */
+void act_mb_power(u8 on);   /* 1=PC13 继电器吸合给被测板通电 */
+void act_powerkey(u8 press);/* 调试版空操作：PC15 保持下拉输入 */
+u8   act_dut_online(void);  /* 读 PC14：1=上电键按下，兼容旧函数名 */
+u8   act_dischg_state(void);/* 只读 PD0 下拉输入原始电平，不代表放电完成 */
+
+/* 专用测试键（低有效）与测试键灯 */
+u8   test_key_read(void);
+void test_key_led(u8 on);
 
 /* 面板按键（低有效，返回 1=按下）与按键灯 */
 u8   key_read(u8 key_id);   /* key_id: 1/2/3 */

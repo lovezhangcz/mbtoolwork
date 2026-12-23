@@ -26,17 +26,18 @@ from display_control_panel import DisplayControlPanel
 
 
 OUTPUTS = (
-    (P.MANUAL_OUT_RELAY, "主电源继电器", "PC15", 0, "吸合", "断开"),
-    (P.MANUAL_OUT_POWER_KEY, "被测板开机键输出", "PC13", 1, "按下", "松开"),
+    (P.MANUAL_OUT_RELAY, "主板供电继电器", "PC13", 0, "吸合", "断开"),
     (P.MANUAL_OUT_LED1, "KEY1 按键灯", "PC7", 2, "亮", "灭"),
     (P.MANUAL_OUT_LED2, "KEY2 按键灯", "PB15", 3, "亮", "灭"),
     (P.MANUAL_OUT_LED3, "KEY3 按键灯", "PB13", 4, "亮", "灭"),
+    (P.MANUAL_OUT_TEST_LED, "测试键灯", "PC1", 5, "亮", "灭"),
 )
 
 KEYS = (
     (0, "KEY1 实体按键", "PC6（低有效）"),
     (1, "KEY2 实体按键", "PB14（低有效）"),
     (2, "KEY3 实体按键", "PB12（低有效）"),
+    (3, "测试键", "PC2（低有效）"),
 )
 
 
@@ -64,7 +65,7 @@ class ManualIoApp(object):
         self.conn_text = tk.StringVar(value="未连接")
         self.mode_text = tk.StringVar(value="自动测试模式")
         self.version_text = tk.StringVar(value="固件：未读取")
-        self.confirm_text = tk.StringVar(value="人工确认：0 / 18")
+        self.confirm_text = tk.StringVar(value="人工确认：0 / 109")
         self.screen_version_text = tk.StringVar(value="屏版本：未读取")
         self.screen_date_text = tk.StringVar(value="固件日期：未读取")
         self.screen_page_text = tk.StringVar(value="当前页：未读取")
@@ -179,10 +180,10 @@ class ManualIoApp(object):
 
         detect = ttk.LabelFrame(self.io_tab, text="③ 附加检测输入（不需要勾选）", padding=8)
         detect.pack(fill="x", pady=4)
-        ttk.Label(detect, text="被测板已启动 ACT_ON（PC14）").grid(row=0, column=0, sticky="w", padx=5, pady=3)
+        ttk.Label(detect, text="上电按键 ACT_ON（PC14）").grid(row=0, column=0, sticky="w", padx=5, pady=3)
         self.dut_label = tk.Label(detect, text="未知", width=12, bg="#e0e0e0", fg="#444444")
         self.dut_label.grid(row=0, column=1, padx=5)
-        ttk.Label(detect, text="放电状态 ACT_DISCHG（PD0）").grid(row=0, column=2, sticky="w", padx=(25, 5))
+        ttk.Label(detect, text="ACT_DISCHG（PD0，下拉输入待用）").grid(row=0, column=2, sticky="w", padx=(25, 5))
         self.dischg_label = tk.Label(detect, text="未知", width=12, bg="#e0e0e0", fg="#444444")
         self.dischg_label.grid(row=0, column=3, padx=5)
 
@@ -654,8 +655,8 @@ class ManualIoApp(object):
                 bg="#c8e6c9" if pressed else "#e0e0e0",
                 fg="#175c20" if pressed else "#444444",
             )
-        self._set_detect_label(self.dut_label, dut, "已启动", "未启动")
-        self._set_detect_label(self.dischg_label, dischg, "有效", "无效")
+        self._set_detect_label(self.dut_label, dut, "按下", "松开")
+        self._set_detect_label(self.dischg_label, dischg, "高", "低")
 
     @staticmethod
     def _set_detect_label(label, value, on_text, off_text):

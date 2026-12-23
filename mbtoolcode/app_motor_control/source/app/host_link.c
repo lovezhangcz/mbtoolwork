@@ -17,6 +17,7 @@
 #include "test_flow.h"
 #include "board.h"
 #include "ads131.h"
+#include "jig_proto.h"
 #include "iap.h"
 #include "app_cfg.h"
 #include "host_link.h"
@@ -41,6 +42,8 @@
 #define HL_CMD_ADC_REG 0x24u
 #define HL_CMD_ADC_TRACE 0x25u
 #define HL_CMD_ADC_FRAME 0x26u
+#define HL_CMD_DUT_VER_REQ 0x27u
+#define HL_CMD_DUT_COMM_STATUS 0x28u
 
 #define HL_RSP_PING     0x81u
 #define HL_RSP_BRIDGE   0x82u
@@ -56,6 +59,8 @@
 #define HL_RSP_ADC_REG 0xA4u
 #define HL_RSP_ADC_TRACE 0xA5u
 #define HL_RSP_ADC_FRAME 0xA6u
+#define HL_RSP_DUT_VER_REQ 0xA7u
+#define HL_RSP_DUT_COMM_STATUS 0xA8u
 
 /* 0x11 收屏应答的等待窗口（uCOS 时基 100Hz -> 1tick=10ms） */
 #define HL_VREAD_MAX_TICK  30u
@@ -144,6 +149,7 @@ static void hl_manual_safe_off(void)
 {
     act_mb_power(0);
     act_powerkey(0);
+    test_key_led(0);
     key_led(1, 0); key_led(2, 0); key_led(3, 0);
     buzzer_off();
 }
@@ -163,11 +169,12 @@ static u8 hl_manual_output(u8 id, u8 on)
     }
     switch (id) {
     case 0: hl_manual_safe_off(); break;       /* 全停 */
-    case 1: act_mb_power(on); break;           /* 主电源继电器 */
-    case 2: act_powerkey(on); break;           /* 被测板开机键 */
+    case 1: act_mb_power(on); break;           /* PC13 主板供电继电器 */
+    case 2: return 0;                            /* PC15 方向反，调试版禁止输出 */
     case 3: key_led(1, on); break;
     case 4: key_led(2, on); break;
     case 5: key_led(3, on); break;
+    case 6: test_key_led(on); break;             /* PC1 测试键灯 */
     default: return 0;
     }
     s_manual_last_tick = OSTimeGet();
@@ -443,15 +450,17 @@ static void hl_handle(u8 cmd, const u8 *d, u8 n)
 
     case HL_CMD_MANUAL_IN:
         out[0] = test_flow_manual();
-        out[1] = (u8)(key_read(1) | (key_read(2) << 1) | (key_read(3) << 2));
+        out[1] = (u8)(key_read(1) | (key_read(2) << 1) | (key_read(3) << 2) |
+                      (test_key_read() << 3));
         out[2] = act_dut_online();
         out[3] = act_dischg_state();
         out[4] = 0;
-        if (GPIO_ReadOutputDataBit(ACT_MBON_PORT, ACT_MBON_PIN)) out[4] |= 0x01u;
-        if (GPIO_ReadOutputDataBit(ACT_SW_PORT, ACT_SW_PIN)) out[4] |= 0x02u;
+        if (GPIO_ReadOutputDataBit(ACT_SW_PORT, ACT_SW_PIN)) out[4] |= 0x01u;
+        /* bit1 保留为 0：PC15 是下拉输入，不再作为开机键输出回读。 */
         if (GPIO_ReadOutputDataBit(KEY1_LED_PORT, KEY1_LED_PIN)) out[4] |= 0x04u;
         if (GPIO_ReadOutputDataBit(KEY2_LED_PORT, KEY2_LED_PIN)) out[4] |= 0x08u;
         if (GPIO_ReadOutputDataBit(KEY3_LED_PORT, KEY3_LED_PIN)) out[4] |= 0x10u;
+        if (GPIO_ReadOutputDataBit(TEST_LED_PORT, TEST_LED_PIN)) out[4] |= 0x20u;
         s_manual_last_tick = OSTimeGet();
         hl_send(HL_RSP_MANUAL_IN, out, 5);
         break;
@@ -550,6 +559,40 @@ static void hl_handle(u8 cmd, const u8 *d, u8 n)
         hl_send(HL_RSP_ADC_FRAME, out, 18);
         break;
     }
+
+    case HL_CMD_DUT_VER_REQ:
+        /* 仅人工模式可用：清本轮旧帧，发主板原生 0x9B，不启动电机或继电器。 */
+        out[0] = 0;
+        if (test_flow_manual()) {
+            drv_rx_flush(&g_rx_mb);
+            jig_proto_init();
+            jig_send_ver_req();
+            out[0] = 1;
+        }
+        hl_send(HL_RSP_DUT_VER_REQ, out, 1);
+        break;
+
+    case HL_CMD_DUT_COMM_STATUS:
+        out[0] = g_jig_hs.ok;
+        out[1] = g_jig_online;
+        out[2] = g_jig_rt.valid;
+        out[3] = 0;
+        for (i = 0; i < 8; i++) { out[4 + i] = g_jig_hs.model[i]; }
+        for (i = 0; i < 4; i++) { out[12 + i] = g_jig_hs.version[i]; }
+        out[16] = (u8)(g_rx_mb.rx_count);
+        out[17] = (u8)(g_rx_mb.rx_count >> 8);
+        out[18] = (u8)(g_rx_mb.rx_count >> 16);
+        out[19] = (u8)(g_rx_mb.rx_count >> 24);
+        out[20] = (u8)(g_rx_mb.drop_count);
+        out[21] = (u8)(g_rx_mb.drop_count >> 8);
+        out[22] = (u8)(g_rx_mb.drop_count >> 16);
+        out[23] = (u8)(g_rx_mb.drop_count >> 24);
+        out[24] = (u8)(g_rx_mb.err_count);
+        out[25] = (u8)(g_rx_mb.err_count >> 8);
+        out[26] = (u8)(g_rx_mb.err_count >> 16);
+        out[27] = (u8)(g_rx_mb.err_count >> 24);
+        hl_send(HL_RSP_DUT_COMM_STATUS, out, 28);
+        break;
 
     case HL_CMD_UPGRADE:
         hl_manual_leave();

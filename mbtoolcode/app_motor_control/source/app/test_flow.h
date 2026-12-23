@@ -3,11 +3,11 @@
   * @file    test_flow.h
   * @brief   测试流程状态机（依据 design/测试方案与接口定义_v0.2.md §3）
   *
-  *  基本版状态序列（枚举值保持不变）：
-  *    自检 → 等待启动 → 上电前 ADC 留样 → PC15 继电器供电
-  *    → PC14 上电键确认并松开 → PC13 模拟开机 → 四路 ADC 留样
-  *    → 串口握手与数据交互 → 结果 → 断电并观察 PD0 → 等待启动
-  *  基本版不进入电机测试，不按未校准的模拟量门限判合格。
+  *  单步调试版状态序列（枚举值保持不变）：
+  *    自检 → PC14 上电键 → PC13 继电器送电 → 外部人工开机
+  *    → PC2 测试键/屏“开始测试” → 原生 0x9B/0xBB 通讯诊断
+  *    → 第 3 路键结束 → PC13 断电 → 等待上电键。
+  *  PC15/PD0 固定下拉输入；不做电机、ADC 判定或自动放电。
   *  测试中途 KEY2(取消) → POWER_OFF；自检失败 → SELF_ERR 停机。
   *
   *  由 CMotionTask 以 10ms 周期调用 test_flow_run()。
@@ -26,16 +26,16 @@
 typedef enum {
     TF_SELF_CHECK = 0,   /* 治具自检 */
     TF_SELF_ERR,         /* 自检失败停机 */
-    TF_WAIT_BOARD,       /* 等待放板，KEY1 启动 */
+    TF_WAIT_BOARD,       /* 调试版等待 PC14 上电键 */
     TF_PRE_CHECK,        /* 上电前检查（母线残压/放电回路） */
     TF_POWER_ON,         /* 继电器吸合，给被测板通电 */
-    TF_BOOT_DUT,         /* 模拟开机键，启动被测板 */
+    TF_BOOT_DUT,         /* 完整流程备用；调试版由外部人工开机 */
     TF_VOLTAGE_TEST,     /* 治具侧四路电压检查 */
     TF_COMM_TEST,        /* 串口握手+版本读取 */
     TF_DATA_ACQ,         /* 读主板自采数据 */
     TF_MOTOR_TEST,       /* 电机实测（主板 selfcheck 整套） */
     TF_RESULT,           /* 结果显示 */
-    TF_POWER_OFF,        /* 断电+放电 */
+    TF_POWER_OFF,        /* 调试版仅断 PC13 主供电 */
     TF_STATE_NUM
 } tf_state_e;
 
@@ -59,7 +59,7 @@ void        test_flow_key(u8 idx);
 void        test_flow_set_manual(u8 on);
 u8          test_flow_manual(void);
 /* 屏被重刷/重连后，把主页静态字段和 34 项结果全量回填一遍 */
-void        test_flow_ui_reload(void);        /* 注入按键事件：1=KEY1 2=KEY2（触摸键复用实体键语义） */
+void        test_flow_ui_reload(void);        /* 1=测试键 2=KEY2 3=KEY3 */
 
 #ifdef __cplusplus
 }

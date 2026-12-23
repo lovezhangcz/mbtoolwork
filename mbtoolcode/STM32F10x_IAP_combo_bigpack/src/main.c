@@ -487,21 +487,29 @@ void speakerInit(void)
 void LockInit(void)
 {
 #if defined(MODEM_ZZ_JIG)
-	/* 治具没有电源自锁；仅固定必要的安全输出，PC14 等其他 IO 保持复位态。 */
+	/* PC13=主供电输出保持断开；PC15/PD0 因 U21 方向反固定下拉输入。 */
 	GPIO_InitTypeDef GPIO_InitStructure;
-	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC, ENABLE);
+	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC |
+	                       RCC_APB2Periph_GPIOD | RCC_APB2Periph_AFIO, ENABLE);
+	GPIO_PinRemapConfig(GPIO_Remap_PD01, ENABLE);
 
-	/* 先写低 ODR 再切换推挽输出：PC13 开机键、PC15 继电器、三路灯全部无效。 */
 	GPIO_ResetBits(GPIOC, GPIO_Pin_13 | GPIO_Pin_15 | GPIO_Pin_7);
 	GPIO_ResetBits(GPIOB, GPIO_Pin_13 | GPIO_Pin_15);
+	GPIO_ResetBits(GPIOD, GPIO_Pin_0);
 	GPIO_StructInit(&GPIO_InitStructure);
 	GPIO_InitStructure.GPIO_Mode=GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_2MHz;
-	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_15 | GPIO_Pin_7;
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_7;
 	GPIO_Init(GPIOC, &GPIO_InitStructure);
 	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_10MHz;
 	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_15;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
+
+	GPIO_InitStructure.GPIO_Mode=GPIO_Mode_IPD;
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_15;
+	GPIO_Init(GPIOC, &GPIO_InitStructure);
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_0;
+	GPIO_Init(GPIOD, &GPIO_InitStructure);
 	return;
 #else
     GPIO_InitTypeDef GPIO_InitStructure;

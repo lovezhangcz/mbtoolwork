@@ -28,26 +28,29 @@ void board_gpio_init(void)
     GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
     GPIO_PinRemapConfig(GPIO_Remap_PD01, ENABLE);
 
-    /* 先预置全部危险输出和按键灯为低，再切换输出模式，避免启动毛刺。 */
-    GPIO_ResetBits(GPIOC, ACT_SW_PIN | ACT_MBON_PIN | KEY1_LED_PIN);
+    /* 先预置输出/上下拉所需 ODR，再切换模式，避免启动毛刺。
+       PC15/PD0 的 ODR=0 在随后的 IPD 配置中选择下拉。 */
+    GPIO_ResetBits(GPIOC, ACT_SW_PIN | ACT_MBON_PIN | KEY1_LED_PIN | TEST_LED_PIN);
     GPIO_ResetBits(GPIOB, KEY2_LED_PIN | KEY3_LED_PIN);
+    GPIO_ResetBits(ACT_DISCHG_PORT, ACT_DISCHG_PIN);
 
     /* ---- 输出：推挽 50MHz ---- */
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
 
-    /* MCU_ACT_SW(PC13)、MCU_ACT_MB_ON(PC15)：输出，默认无效（低） */
-    GPIO_InitStructure.GPIO_Pin = ACT_SW_PIN | ACT_MBON_PIN;
+    /* MCU_ACT_SW(PC13)：主板供电继电器输出，默认断开。
+       PC15 不在输出组中配置，下面固定为下拉输入。 */
+    GPIO_InitStructure.GPIO_Pin = ACT_SW_PIN;
     GPIO_Init(GPIOC, &GPIO_InitStructure);
     GPIO_ResetBits(ACT_SW_PORT, ACT_SW_PIN);
-    GPIO_ResetBits(ACT_MBON_PORT, ACT_MBON_PIN);
 
-    /* 按键指示灯：PC7、PB15、PB13，默认灭 */
-    GPIO_InitStructure.GPIO_Pin = KEY1_LED_PIN;
-    GPIO_Init(KEY1_LED_PORT, &GPIO_InitStructure);
+    /* 三组按键灯及专用测试键灯，默认灭 */
+    GPIO_InitStructure.GPIO_Pin = KEY1_LED_PIN | TEST_LED_PIN;
+    GPIO_Init(GPIOC, &GPIO_InitStructure);
     GPIO_InitStructure.GPIO_Pin = KEY2_LED_PIN | KEY3_LED_PIN;
     GPIO_Init(GPIOB, &GPIO_InitStructure);
     GPIO_ResetBits(KEY1_LED_PORT, KEY1_LED_PIN);
+    GPIO_ResetBits(TEST_LED_PORT, TEST_LED_PIN);
     GPIO_ResetBits(KEY2_LED_PORT, KEY2_LED_PIN);
     GPIO_ResetBits(KEY3_LED_PORT, KEY3_LED_PIN);
 
@@ -65,14 +68,20 @@ void board_gpio_init(void)
     GPIO_ResetBits(ADC_CLKIN_PORT, ADC_CLKIN_PIN);
 
     /* ---- 输入 ---- */
-    /* ACT_ON(PC14)、ACT_DISCHG(PD0)：上拉输入 */
+    /* ACT_ON(PC14)、测试键(PC2)：上拉输入，低有效。 */
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPU;
-    GPIO_InitStructure.GPIO_Pin   = ACT_ON_PIN;
-    GPIO_Init(ACT_ON_PORT, &GPIO_InitStructure);
+    GPIO_InitStructure.GPIO_Pin   = ACT_ON_PIN | TEST_KEY_PIN;
+    GPIO_Init(GPIOC, &GPIO_InitStructure);
+
+    /* U21 两个通道方向反：PC15/PD0 仅作下拉输入待用，禁止推挽输出。 */
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPD;
+    GPIO_InitStructure.GPIO_Pin   = ACT_MBON_PIN;
+    GPIO_Init(ACT_MBON_PORT, &GPIO_InitStructure);
     GPIO_InitStructure.GPIO_Pin   = ACT_DISCHG_PIN;
     GPIO_Init(ACT_DISCHG_PORT, &GPIO_InitStructure);
 
     /* 按键 KEY1(PC6)、KEY2(PB14)、KEY3(PB12)：上拉输入，低有效 */
+    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPU;
     GPIO_InitStructure.GPIO_Pin = KEY1_PIN;
     GPIO_Init(KEY1_PORT, &GPIO_InitStructure);
     GPIO_InitStructure.GPIO_Pin = KEY2_PIN | KEY3_PIN;
@@ -143,13 +152,14 @@ void runled_set(u8 on)
 /* ================= 上电控制 ================= */
 void act_mb_power(u8 on)
 {
-    if (on) GPIO_SetBits(ACT_MBON_PORT, ACT_MBON_PIN);
-    else    GPIO_ResetBits(ACT_MBON_PORT, ACT_MBON_PIN);
+    /* 最新功能定义：PC13=主板供电继电器。 */
+    if (on) GPIO_SetBits(ACT_SW_PORT, ACT_SW_PIN);
+    else    GPIO_ResetBits(ACT_SW_PORT, ACT_SW_PIN);
 }
 void act_powerkey(u8 press)
 {
-    if (press) GPIO_SetBits(ACT_SW_PORT, ACT_SW_PIN);
-    else       GPIO_ResetBits(ACT_SW_PORT, ACT_SW_PIN);
+    /* PC15 目标为主板开机键，但当前 U21 方向反；调试版严禁输出。 */
+    (void)press;
 }
 u8 act_dut_online(void)
 {
@@ -158,7 +168,19 @@ u8 act_dut_online(void)
 }
 u8 act_dischg_state(void)
 {
+    /* 仅供人工诊断观察 PD0 原始输入；调试版不驱动放电。 */
     return (GPIO_ReadInputDataBit(ACT_DISCHG_PORT, ACT_DISCHG_PIN) == Bit_SET) ? 1 : 0;
+}
+
+u8 test_key_read(void)
+{
+    return (GPIO_ReadInputDataBit(TEST_KEY_PORT, TEST_KEY_PIN) == Bit_RESET) ? 1u : 0u;
+}
+
+void test_key_led(u8 on)
+{
+    if (on) GPIO_SetBits(TEST_LED_PORT, TEST_LED_PIN);
+    else    GPIO_ResetBits(TEST_LED_PORT, TEST_LED_PIN);
 }
 
 /* ================= 面板按键与按键灯 ================= */

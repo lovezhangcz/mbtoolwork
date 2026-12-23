@@ -13,9 +13,11 @@
 #include "ads131.h"
 #include "jig_proto.h"
 #include "vgus.h"
+#include "usart_drv.h"
 
-/* 基本标准流程：不做电机实测，不用尚未校准的模拟量门限判合格。
- * 保留完整流程代码，后续标定和放电电平确认后可通过此开关恢复。 */
+/* 单步调试流程：PC14 上电键→PC13 送电→人工开机→PC2 测试键→
+ * 原生 0x9B/0xBB 通讯诊断→第 3 路键结束并断电。
+ * PC15/PD0 因硬件方向反保持下拉输入；不做电机、ADC 判定或自动放电。 */
 #define TF_BASIC_FLOW       1
 
 /* ================= 门限（TODO(门限)：占位初值，待确认） ================= */
@@ -50,8 +52,8 @@
 #define TMO_DISCHG       500   /* 放电 5s */
 #define TMO_POWERKEY      50   /* 模拟开机键按下 500ms */
 #define TMO_POWERKEY_CONFIRM 1500 /* 基本版：15s 内确认并松开 PC14 上电键 */
-#define TMO_RESULT_HOLD   200  /* 基本版：结果显示 2s 后自动断电 */
-#define TMO_DISCHG_OBSERVE 200 /* 基本版：断电后观察 PD0 原始电平 2s */
+#define TMO_RESULT_HOLD   200  /* 完整流程备用；调试版结果不自动结束 */
+#define TMO_DEBUG_OFF_HOLD 100 /* 调试版：断电提示保持 1s 后回待机 */
 
 /* ================= 内部状态 ================= */
 static tf_state_e s_state;
@@ -59,7 +61,8 @@ static u8         s_manual;      /* 1=上位机人工核对，自动流程冻结 */
 static u16        s_tick;        /* 当前状态已停留 tick 数 */
 static u8         s_retry;       /* 通用重试计数 */
 static s32        s_mv[4];       /* 最近四路电压 mV */
-static u8         s_key1_evt, s_key2_evt;  /* 按键事件（消抖后） */
+static u8         s_key1_evt, s_key2_evt, s_key3_evt;
+static u8         s_test_evt, s_power_evt;  /* 测试键、上电键按下沿（消抖后） */
 static u32        s_elapse_10ms;           /* 本轮用时（10ms，PRE_CHECK 起 MOTOR_TEST 止） */
 static u16        s_cnt_done, s_cnt_pass, s_cnt_fail;  /* 产量计数（RAM，TODO(持久化)：可存 BKP/Flash） */
 
@@ -91,18 +94,23 @@ static void tf_fail_log(tf_state_e st, u8 item, s16 value)
 /* ---------------- 按键扫描（10ms，低有效，20ms 消抖） ---------------- */
 static void key_scan(void)
 {
-    static u8 cnt[3], stable[3] = {0, 0, 0};
+    static u8 cnt[5], stable[5] = {0, 0, 0, 0, 0};
     u8 i, raw;
 
-    for (i = 0; i < 3; i++) {
-        raw = key_read((u8)(i + 1));
+    for (i = 0; i < 5; i++) {
+        if (i < 3)       { raw = key_read((u8)(i + 1)); }
+        else if (i == 3) { raw = test_key_read(); }
+        else             { raw = act_dut_online(); }
         if (raw != stable[i]) {
             if (++cnt[i] >= 2) {
                 stable[i] = raw;
                 cnt[i] = 0;
-                if (raw) {                 /* 按下沿 */
+                if (raw) {                 /* 只产生按下沿，松开不会重复触发 */
                     if (i == 0) { s_key1_evt = 1; }
                     if (i == 1) { s_key2_evt = 1; }
+                    if (i == 2) { s_key3_evt = 1; }
+                    if (i == 3) { s_test_evt = 1; }
+                    if (i == 4) { s_power_evt = 1; }
                 }
             }
         } else {
@@ -139,10 +147,12 @@ void test_flow_set_manual(u8 on)
     jig_send_stop();
     act_powerkey(0);
     act_mb_power(0);
+    test_key_led(0);
     key_led(1, 0); key_led(2, 0); key_led(3, 0);
     buzzer_off();
     s_bz_times = 0;
-    s_key1_evt = s_key2_evt = 0;
+    s_key1_evt = s_key2_evt = s_key3_evt = 0;
+    s_test_evt = s_power_evt = 0;
 
     s_manual = on ? 1u : 0u;
     if (!s_manual) {
@@ -158,6 +168,13 @@ const char *test_flow_state_text(void)
     switch (s_state) {
     case TF_SELF_CHECK:    return "治具自检中...";
     case TF_SELF_ERR:      return "治具自检失败！";
+#if TF_BASIC_FLOW
+    case TF_WAIT_BOARD:    return "请按【上电】键送电";
+    case TF_POWER_ON:      return "已送电，人工开机后按【测试】";
+    case TF_COMM_TEST:     return "通讯诊断中...";
+    case TF_RESULT:        return g_tf_fail.cnt ? "通讯失败，按第3路键断电" : "通讯成功，按第3路键结束";
+    case TF_POWER_OFF:     return "正在断开主板供电...";
+#else
     case TF_WAIT_BOARD:    return "请放置主板，按【启动】";
     case TF_PRE_CHECK:     return "上电前检查...";
     case TF_POWER_ON:      return "主板通电中...";
@@ -168,6 +185,7 @@ const char *test_flow_state_text(void)
     case TF_MOTOR_TEST:    return "电机测试中，请勿触碰";
     case TF_RESULT:        return g_tf_fail.cnt ? "测试完成：不合格" : "测试完成：合格";
     case TF_POWER_OFF:     return "断电放电中...";
+#endif
     default:               return "";
     }
 }
@@ -182,7 +200,7 @@ u8 test_flow_progress(void)
 }
 
 /* ---------------- 辅助：版本文本 / 机型文本 / HEX 报警字 ---------------- */
-#define TF_JIG_VER_TEXT   "JIG-1.0.18"     /* 治具固件版本（设置页 0x0168 显示） */
+#define TF_JIG_VER_TEXT   "JIG-1.0.20"     /* 治具单步调试版（设置页 0x0168 显示） */
 
 static void tf_hex4(char *out, u16 v)      /* "0xXXXX" 6 字符 + \0 */
 {
@@ -253,13 +271,13 @@ static void st_self_check(void)
         /* 屏握手：100ms 内应收到版本应答；此处先标记，tick 后检查 */
         ok_scr = 1;
         buzz_set(10, 5, 1);                      /* 短响一声 */
-        key_led(1, 1); key_led(2, 1); key_led(3, 1);
+        key_led(1, 1); key_led(2, 1); key_led(3, 1); test_key_led(1);
         if (!ok_adc) { tf_fail_log(s_state, 0xFF, (s16)id); }
         s_retry = ok_adc ? 1 : 0;
         (void)ok_scr;
     }
     if (s_tick >= 30) {                          /* 300ms 后判定 */
-        key_led(1, 0); key_led(2, 0); key_led(3, 0);
+        key_led(1, 0); key_led(2, 0); key_led(3, 0); test_key_led(0);
         if (s_retry && g_vgus_ver) {
             tf_goto(TF_WAIT_BOARD);
         } else {
@@ -277,15 +295,28 @@ static void st_self_err(void)
 
 static void st_wait_board(void)
 {
-    if ((s_tick % 50) == 0) { key_led(1, (s_tick / 50) & 1); }   /* KEY1 灯慢闪 */
+#if TF_BASIC_FLOW
+    if (s_power_evt) {
+        s_power_evt = 0;
+        s_test_evt = 0;
+        jig_proto_init();
+        g_tf_fail.cnt = 0;
+        ui_board_reset();
+        act_mb_power(1);                         /* PC13：吸合主板供电继电器 */
+        test_key_led(1);
+        tf_goto(TF_POWER_ON);                    /* 等人工开机及 PC2 测试键 */
+    }
+#else
+    if ((s_tick % 50) == 0) { key_led(1, (s_tick / 50) & 1); }
     if (s_key1_evt) {
         s_key1_evt = 0;
         key_led(1, 1);
-        jig_proto_init();                        /* 清上一轮缓存 */
+        jig_proto_init();
         g_tf_fail.cnt = 0;
-        ui_board_reset();                        /* 清屏上本轮数据区 */
+        ui_board_reset();
         tf_goto(TF_PRE_CHECK);
     }
+#endif
 }
 
 static void st_pre_check(void)
@@ -312,28 +343,17 @@ static void st_pre_check(void)
 
 static void st_power_on(void)
 {
-    if (s_tick == 1) {
-        act_mb_power(1);                         /* PC15：继电器吸合 */
 #if TF_BASIC_FLOW
-        vgus_write_text(VP_STATE_TEXT, "请按【上电】键确认", 32);
-#endif
-    }
-#if TF_BASIC_FLOW
-    /* PC14 实测低有效：先看到按下，再等待松开，之后才允许模拟开机。 */
-    if (act_dut_online()) {
-        if (!s_retry) {
-            s_retry = 1;
-            vgus_write_text(VP_STATE_TEXT, "上电键已确认，请松开", 32);
-        }
-    } else if (s_retry) {
-        tf_goto(TF_BOOT_DUT);
-        return;
-    }
-    if (s_tick >= TMO_POWERKEY_CONFIRM) {
-        tf_fail_log(s_state, 0xFE, -7);          /* PC14 确认超时 */
-        tf_goto(TF_POWER_OFF);
+    /* PC13 已在 WAIT_BOARD 吸合；这里只等人工开机后的测试键，不操作 PC15。 */
+    if (s_test_evt) {
+        s_test_evt = 0;
+        drv_rx_flush(&g_rx_mb);
+        jig_proto_init();
+        g_tf_fail.cnt = 0;
+        tf_goto(TF_COMM_TEST);
     }
 #else
+    if (s_tick == 1) { act_mb_power(1); }
     if (s_tick >= 100) {
         if (ads131_read_mv(s_mv) && s_mv[ADS131_CH_BUS] > V_BUS_MIN) {
             tf_goto(TF_BOOT_DUT);
@@ -349,12 +369,12 @@ static void st_power_on(void)
 
 static void st_boot_dut(void)
 {
-    if (s_tick == 1)            { act_powerkey(1); }    /* PC13：按下开机键 */
-    if (s_tick == TMO_POWERKEY) { act_powerkey(0); }    /* 500ms 后松开 */
 #if TF_BASIC_FLOW
-    /* PC14 已在上一步作为人工上电键确认，此处不再把它当主板启动反馈。 */
-    if (s_tick >= 100) { tf_goto(TF_VOLTAGE_TEST); }
+    /* 调试版由外部人工开机，不进入模拟开机输出流程。 */
+    tf_goto(TF_COMM_TEST);
 #else
+    if (s_tick == 1)            { act_powerkey(1); }
+    if (s_tick == TMO_POWERKEY) { act_powerkey(0); }
     if (act_dut_online()) {
         tf_goto(TF_VOLTAGE_TEST);
     }
@@ -403,21 +423,35 @@ static void st_voltage_test(void)
 
 static void st_comm_test(void)
 {
-    if (s_tick == 1) { jig_send_handshake(); }
+    if (s_tick == 1) {
+#if TF_BASIC_FLOW
+        jig_send_ver_req();                              /* 主板原生 0x9B */
+#else
+        jig_send_handshake();
+#endif
+    }
     if (g_jig_hs.ok) {
         char mt[18];
         tf_model_text(mt);
-        vgus_write_text(VP_DUT_MODEL, mt, 16);           /* 主页+设置页 机型 */
+        vgus_write_text(VP_DUT_MODEL, mt, 16);
+#if TF_BASIC_FLOW
+        tf_goto(TF_RESULT);                              /* 仅通讯诊断，等待第 3 路键 */
+#else
         tf_goto(TF_DATA_ACQ);
+#endif
         return;
     }
-    if (s_tick >= TMO_COMM_ONCE) {                       /* 1s 无应答重发 */
+    if (s_tick >= TMO_COMM_ONCE) {
         if (++s_retry >= TMO_COMM_RETRY) {
-            tf_fail_log(s_state, 0xFF, -3);              /* 通信失败：后续依赖项未测 */
-            tf_goto(TF_RESULT);                          /* 跳 RESULT，见方案 §3.2 */
+            tf_fail_log(s_state, 0xFF, -3);
+            tf_goto(TF_RESULT);
         } else {
             s_tick = 0;
+#if TF_BASIC_FLOW
+            jig_send_ver_req();
+#else
             jig_send_handshake();
+#endif
         }
     }
 }
@@ -549,32 +583,29 @@ static void st_result(void)
             key_led(1, 1); key_led(2, 0);
         }
     }
-    if (s_key1_evt || s_key2_evt
-#if TF_BASIC_FLOW
-        || s_tick >= TMO_RESULT_HOLD                  /* 基本版自动安全收尾 */
-#endif
-       ) {
+#if !TF_BASIC_FLOW
+    if (s_key1_evt || s_key2_evt) {
         s_key1_evt = s_key2_evt = 0;
         tf_goto(TF_POWER_OFF);
     }
+#endif
+    /* 调试版：结果保持，只能由第 3 路键结束，不自动断电。 */
 }
 
 static void st_power_off(void)
 {
     if (s_tick == 1) {
-        act_powerkey(0);
-        act_mb_power(0);                                 /* PC15：立即断继电器 */
+        act_powerkey(0);                                 /* 调试版空操作 */
+        act_mb_power(0);                                 /* PC13：立即断开主板供电 */
+        test_key_led(0);
         key_led(1, 0); key_led(2, 0); key_led(3, 0);
         vgus_set_page(VGUS_PAGE_MAIN);
     }
 #if TF_BASIC_FLOW
-    /* PD0 完成电平尚未由人工确认，只显示原始状态，不宣称放电合格。 */
-    if (s_tick == 1 || (s_tick % 50) == 0) {
-        vgus_write_text(VP_DUT_WARN,
-                        act_dischg_state() ? "放电=1" : "放电=0", 16);
-    }
-    if (s_tick >= TMO_DISCHG_OBSERVE) {
-        s_key1_evt = s_key2_evt = 0;                   /* 防止断电期间按键引起自启动 */
+    /* PD0 保持下拉输入；本调试版不放电、不显示虚假放电状态。 */
+    if (s_tick >= TMO_DEBUG_OFF_HOLD) {
+        s_key1_evt = s_key2_evt = s_key3_evt = 0;
+        s_test_evt = s_power_evt = 0;
         tf_goto(TF_WAIT_BOARD);
     }
 #else
@@ -596,8 +627,9 @@ static void st_power_off(void)
 /* ================= 主入口 ================= */
 void test_flow_key(u8 idx)
 {
-    if (idx == 1)      { s_key1_evt = 1; }
+    if (idx == 1)      { s_test_evt = 1; }   /* 屏“开始测试”复用 PC2 测试键 */
     else if (idx == 2) { s_key2_evt = 1; }
+    else if (idx == 3) { s_key3_evt = 1; }
 }
 
 void test_flow_init(void)
@@ -605,13 +637,17 @@ void test_flow_init(void)
     s_manual = 0;
     s_state = TF_SELF_CHECK;
     s_tick = 0; s_retry = 0;
-    s_key1_evt = s_key2_evt = 0;
+    s_key1_evt = s_key2_evt = s_key3_evt = 0;
+    s_test_evt = s_power_evt = 0;
     g_tf_fail.cnt = 0;
     s_bz_times = 0;
 }
 
 void test_flow_run(void)
 {
+#if TF_BASIC_FLOW
+    (void)s_key1_evt;       /* 调试版由 PC2 测试键启动，KEY1 仅保留输入扫描 */
+#endif
     if (s_manual) {
         runled_toggle();             /* 仅保留运行心跳，其它 IO 交上位机 */
         return;
@@ -620,12 +656,26 @@ void test_flow_run(void)
     key_scan();
     buzz_run();
 
+    /* 第 3 路键：结束当前调试/测试并立即进入断电收尾。 */
+    if (s_key3_evt &&
+        s_state != TF_SELF_CHECK && s_state != TF_SELF_ERR &&
+        s_state != TF_WAIT_BOARD && s_state != TF_POWER_OFF) {
+        s_key3_evt = 0;
+#if !TF_BASIC_FLOW
+        jig_send_stop();
+#endif
+        tf_goto(TF_POWER_OFF);
+        return;
+    }
+
     /* 全局取消：KEY2 在测试中途按下 → 安全收尾（RESULT/POWER_OFF 除外） */
     if (s_key2_evt &&
         s_state != TF_RESULT && s_state != TF_POWER_OFF &&
         s_state != TF_SELF_ERR && s_state != TF_WAIT_BOARD) {
         s_key2_evt = 0;
-        jig_send_stop();                                 /* 电机急停 */
+#if !TF_BASIC_FLOW
+        jig_send_stop();
+#endif
         tf_goto(TF_POWER_OFF);
         return;
     }

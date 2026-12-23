@@ -164,14 +164,14 @@ class DebugRunner:
             return None
         self.log("APP STATUS：命令态，屏口波特率码 %d" % status[1], "OK")
 
-        # 只读 GPIO，不进入人工模式；升级后必须保持继电器和模拟开机键断开。
+        # 只读 GPIO，不进入人工模式；PC13 继电器必须断开，bit1 保留为 0。
         io = await self.host_request(P.CMD_MANUAL_IN, timeout=1.2, retries=3)
         if io is None or len(io) < 5:
             self.log("APP 安全输出回读失败", "ERROR")
             return None
         relay = io[4] & 0x01
         powerkey = (io[4] >> 1) & 0x01
-        self.log("安全输出：PC15继电器=%d，PC13模拟开机=%d；PC14=%d，PD0=%d" % (
+        self.log("安全输出：PC13继电器=%d，保留bit1=%d；PC14上电键=%d，PD0输入=%d" % (
             relay, powerkey, io[2], io[3]), "OK" if not (relay or powerkey) else "ERROR")
         if relay or powerkey:
             self.log("升级后出现非安全输出，停止后续操作", "ERROR")

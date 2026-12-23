@@ -173,6 +173,25 @@ static void handle_c9(const u8 *p)
 static void handle_legacy(u8 cmd, const u8 *p)
 {
     switch (cmd) {
+    case JIG_CMD_VER_RSP: {          /* 主板原生版本应答：DATA="机型-版本" */
+        u8 i;
+        u8 split = 14;
+        for (i = 0; i < 9; i++) { g_jig_hs.model[i] = 0; }
+        for (i = 0; i < 5; i++) { g_jig_hs.version[i] = 0; }
+        for (i = 0; i < 14; i++) {       /* 最后一个 '-' 分隔机型和 4 字节版本 */
+            if (p[13 - i] == (u8)'-') { split = (u8)(13 - i); break; }
+        }
+        for (i = 0; i < split && i < 8 && p[i]; i++) {
+            g_jig_hs.model[i] = p[i];
+        }
+        if (split < 14) {
+            for (i = 0; i < 4 && (split + 1 + i) < 14 && p[split + 1 + i]; i++) {
+                g_jig_hs.version[i] = p[split + 1 + i];
+            }
+        }
+        g_jig_hs.ok = 1;
+        break;
+    }
     case 0xA9u:    /* 周期包：电压/速度/电流/温度，按对接笔记 §3 布局 */
         g_jig_rt.valid     = 1;
         g_jig_rt.bus_vol   = rd_u16(&p[0]);   /* 0.01V */
@@ -193,6 +212,9 @@ void jig_proto_poll(void)
     static u8  frame[JIG_FRAME_LEN];
     static u8  idx = 0;
     u8  b;
+    u8  i;
+    u16 text_sum;
+    u16 text_check;
 
     while (drv_rx_read(&g_rx_mb, &b, 1) == 1) {
         /* 帧头同步 */
@@ -203,9 +225,19 @@ void jig_proto_poll(void)
         if (idx < JIG_FRAME_LEN) { continue; }
         idx = 0;
 
-        /* 完整一帧：帧尾 + 校验 */
-        if (frame[18] != 0x5Au || frame[19] != 0x55u) { continue; }
-        if (frame[17] != chk_sum(frame))              { continue; }
+        /* 完整一帧校验。ref_code/send_device_model() 的 0xBB 是特例：
+         * [18..19]=0xFFFF-sum(DATA非零ASCII)，低字节在前，并非通常的 5A55。 */
+        if (frame[16] == JIG_CMD_VER_RSP) {
+            text_sum = 0;
+            for (i = 2; i < 16; i++) { text_sum = (u16)(text_sum + frame[i]); }
+            text_check = (u16)(0xFFFFu - text_sum);
+            if (frame[18] != (u8)text_check || frame[19] != (u8)(text_check >> 8)) {
+                continue;
+            }
+        } else if (frame[18] != 0x5Au || frame[19] != 0x55u) {
+            continue;
+        }
+        if (frame[17] != chk_sum(frame)) { continue; }
 
         g_jig_online = 1;
         if (frame[16] == JIG_CMD_FROM_DUT) {

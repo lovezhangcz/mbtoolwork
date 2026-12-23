@@ -101,7 +101,7 @@
 /* 应用版本号：PING(0x01) 会回这 3 个字节 + 板型标识，上位机据此确认升级结果 */
 #define APP_VER_MAJOR	1
 #define APP_VER_MINOR	0
-#define APP_VER_PATCH	18
+#define APP_VER_PATCH	20
 #define APP_BOARD_TAG	0x4A	/* 'J' = JIG 治具板 */
 
 
