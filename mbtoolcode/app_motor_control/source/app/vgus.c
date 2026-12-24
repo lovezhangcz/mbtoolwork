@@ -13,6 +13,7 @@
 vgus_touch_t   g_vgus_touch;
 volatile u8    g_vgus_ver;
 volatile u8    g_screen_busy;   /* 1=屏透传中：所有 vgus_* 静默，屏交给 PC */
+static u16      s_vgus_page = VGUS_PAGE_MAIN; /* 最近一次由固件成功提交的页面 */
 
 /* ---------------- 发送 ---------------- */
 static void vgus_send(u8 cmd, const u8 *payload, u8 plen)
@@ -54,9 +55,16 @@ static void vgus_rd_reg(u8 reg, u8 len)
 void vgus_set_page(u16 page_id)
 {
     u8 d[2];
+    if (g_screen_busy) { return; }
+    s_vgus_page = page_id;
     d[0] = (u8)(page_id >> 8);
     d[1] = (u8)(page_id & 0xFFu);
     vgus_wr_reg(0x03u, d, 2);
+}
+
+u16 vgus_current_page(void)
+{
+    return s_vgus_page;
 }
 
 void vgus_buzzer(u8 time_10ms)
@@ -194,4 +202,5 @@ void vgus_init(void)
 {
     g_vgus_touch.new_flag = 0;
     g_vgus_ver = 0;
+    s_vgus_page = VGUS_PAGE_MAIN;
 }

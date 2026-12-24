@@ -2,7 +2,7 @@
 """治具与被测主板 UART 到位测试（主板原生 0x9B -> 0xBB）。
 
 安全约束：仅人工模式发送读版本命令；不启动电机，不吸合 PC13 供电继电器，
-不操作 PC15/PD0（均保持下拉输入）。被测主板需由用户另行安全上电。
+不动作 PC15 开机键或 PD0 放电输出。被测主板需由用户另行安全上电。
 
 用法：
     python ble_dut_comm_debug.py
@@ -80,7 +80,7 @@ class DutCommDebug:
         try:
             self.log("日志：%s" % self.log_path)
             self.log("判定依据：治具 USART2 发原生 0x9B，收到有效 0xBB 才算双向通讯到位")
-            self.log("安全约束：不启动电机，不控制 PC15/PC13；请另行安全给被测主板上电")
+            self.log("安全约束：不启动电机，不控制 PC13/PC15/PD0；请另行安全给被测主板上电")
             ref = load_ref_tool(DEFAULT_REF_TOOL)
             self.link = SyncRefBle(ref, self.address, self.on_data, self.log, chunk=20)
             self.host = HostClient(self.link.send, self.log)
@@ -95,8 +95,8 @@ class DutCommDebug:
                 raise RuntimeError("未进入人工核对模式")
             self.request(P.CMD_MANUAL_OUT, bytes([P.MANUAL_OUT_ALL_OFF, 0]))
             io = self.request(P.CMD_MANUAL_IN)
-            if len(io) < 5 or (io[4] & 0x03):
-                raise RuntimeError("PC15/PC13 未处于安全断开状态")
+            if len(io) < 5 or (io[4] & 0x43):
+                raise RuntimeError("PC13/PC15/PD0 未处于安全关闭状态")
 
             initial = self.status()
             passed = False

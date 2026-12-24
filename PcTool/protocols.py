@@ -56,11 +56,12 @@ RSP = {0x01: 0x81, 0x02: 0x82, 0x03: 0x83, 0x04: 0x84, 0x05: 0x85, 0x06: 0x86,
 
 MANUAL_OUT_ALL_OFF = 0
 MANUAL_OUT_RELAY = 1             # PC13 主板供电继电器
-MANUAL_OUT_POWER_KEY = 2         # 保留编号；当前硬件方向错误，固件拒绝操作
+MANUAL_OUT_POWER_KEY = 2         # PC15 主板开机键
 MANUAL_OUT_LED1 = 3
 MANUAL_OUT_LED2 = 4
 MANUAL_OUT_LED3 = 5
 MANUAL_OUT_TEST_LED = 6          # PC1 测试键灯
+MANUAL_OUT_DISCHARGE = 7         # PD0 残电排放；开启前固件先断主供电
 
 
 def host_frame(cmd, data=b''):

@@ -487,7 +487,7 @@ void speakerInit(void)
 void LockInit(void)
 {
 #if defined(MODEM_ZZ_JIG)
-	/* PC13=主供电输出保持断开；PC15/PD0 因 U21 方向反固定下拉输入。 */
+	/* 最新 PCB 已确认输出方向：PC13/PC15/PD0 均默认低电平关闭。 */
 	GPIO_InitTypeDef GPIO_InitStructure;
 	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB | RCC_APB2Periph_GPIOC |
 	                       RCC_APB2Periph_GPIOD | RCC_APB2Periph_AFIO, ENABLE);
@@ -499,15 +499,11 @@ void LockInit(void)
 	GPIO_StructInit(&GPIO_InitStructure);
 	GPIO_InitStructure.GPIO_Mode=GPIO_Mode_Out_PP;
 	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_2MHz;
-	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_7;
+	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_15 | GPIO_Pin_7;
 	GPIO_Init(GPIOC, &GPIO_InitStructure);
 	GPIO_InitStructure.GPIO_Speed=GPIO_Speed_10MHz;
 	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_13 | GPIO_Pin_15;
 	GPIO_Init(GPIOB, &GPIO_InitStructure);
-
-	GPIO_InitStructure.GPIO_Mode=GPIO_Mode_IPD;
-	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_15;
-	GPIO_Init(GPIOC, &GPIO_InitStructure);
 	GPIO_InitStructure.GPIO_Pin=GPIO_Pin_0;
 	GPIO_Init(GPIOD, &GPIO_InitStructure);
 	return;

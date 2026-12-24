@@ -27,6 +27,8 @@ from display_control_panel import DisplayControlPanel
 
 OUTPUTS = (
     (P.MANUAL_OUT_RELAY, "主板供电继电器", "PC13", 0, "吸合", "断开"),
+    (P.MANUAL_OUT_POWER_KEY, "主板开机键输出", "PC15", 1, "按下", "松开"),
+    (P.MANUAL_OUT_DISCHARGE, "残电排放输出", "PD0", 6, "排放", "关闭"),
     (P.MANUAL_OUT_LED1, "KEY1 按键灯", "PC7", 2, "亮", "灭"),
     (P.MANUAL_OUT_LED2, "KEY2 按键灯", "PB15", 3, "亮", "灭"),
     (P.MANUAL_OUT_LED3, "KEY3 按键灯", "PB13", 4, "亮", "灭"),
@@ -45,8 +47,8 @@ class ManualIoApp(object):
     def __init__(self, root):
         self.root = root
         self.root.title("治具硬件人工核对 · IO / 模拟量 / 串口屏 / 显示控件")
-        self.root.geometry("1180x900")
-        self.root.minsize(1000, 780)
+        self.root.geometry("1180x980")
+        self.root.minsize(1000, 860)
 
         self.link = None
         self.connected = False
@@ -65,7 +67,7 @@ class ManualIoApp(object):
         self.conn_text = tk.StringVar(value="未连接")
         self.mode_text = tk.StringVar(value="自动测试模式")
         self.version_text = tk.StringVar(value="固件：未读取")
-        self.confirm_text = tk.StringVar(value="人工确认：0 / 109")
+        self.confirm_text = tk.StringVar(value="人工确认：0 / 111")
         self.screen_version_text = tk.StringVar(value="屏版本：未读取")
         self.screen_date_text = tk.StringVar(value="固件日期：未读取")
         self.screen_page_text = tk.StringVar(value="当前页：未读取")
@@ -107,7 +109,7 @@ class ManualIoApp(object):
 
         warning = tk.Label(
             outer,
-            text="安全提示：继电器会真实接通被测板电源。请确认接线与负载；随时点击“全部关闭”。",
+            text="安全提示：供电继电器、主板开机键和残电排放都会真实动作。请确认接线与负载；随时点击“全部关闭”。",
             bg="#fff2cc", fg="#7f4e00", anchor="w", padx=8, pady=7,
         )
         warning.pack(fill="x", pady=(8, 6))
@@ -178,12 +180,12 @@ class ManualIoApp(object):
             ttk.Checkbutton(key_box, text="已核对", variable=var,
                             command=self._update_confirm).grid(row=row, column=3, padx=8)
 
-        detect = ttk.LabelFrame(self.io_tab, text="③ 附加检测输入（不需要勾选）", padding=8)
+        detect = ttk.LabelFrame(self.io_tab, text="③ 附加状态回读（不需要勾选）", padding=8)
         detect.pack(fill="x", pady=4)
         ttk.Label(detect, text="上电按键 ACT_ON（PC14）").grid(row=0, column=0, sticky="w", padx=5, pady=3)
         self.dut_label = tk.Label(detect, text="未知", width=12, bg="#e0e0e0", fg="#444444")
         self.dut_label.grid(row=0, column=1, padx=5)
-        ttk.Label(detect, text="ACT_DISCHG（PD0，下拉输入待用）").grid(row=0, column=2, sticky="w", padx=(25, 5))
+        ttk.Label(detect, text="残电排放输出 ACT_DISCHG（PD0）").grid(row=0, column=2, sticky="w", padx=(25, 5))
         self.dischg_label = tk.Label(detect, text="未知", width=12, bg="#e0e0e0", fg="#444444")
         self.dischg_label.grid(row=0, column=3, padx=5)
 
@@ -379,8 +381,14 @@ class ManualIoApp(object):
         if not self.manual_ready:
             messagebox.showwarning("尚未就绪", "请先连接并确认已进入人工核对模式")
             return
-        if oid == P.MANUAL_OUT_RELAY and on:
-            if not messagebox.askokcancel("确认继电器吸合", "将真实接通被测板主电源。\n确认接线和负载安全后继续？"):
+        confirmations = {
+            P.MANUAL_OUT_RELAY: ("确认继电器吸合", "将真实接通被测板主电源，并先关闭残电排放。"),
+            P.MANUAL_OUT_POWER_KEY: ("确认按下主板开机键", "将真实动作 PC15 开机输出，并先关闭残电排放。"),
+            P.MANUAL_OUT_DISCHARGE: ("确认开启残电排放", "将真实开启 PD0 放电输出，并先断开主供电和开机键。"),
+        }
+        if on and oid in confirmations:
+            title, action = confirmations[oid]
+            if not messagebox.askokcancel(title, action + "\n确认接线和负载安全后继续？"):
                 return
         self._send_host(P.CMD_MANUAL_OUT, bytes([oid, 1 if on else 0]))
         self._poll_now()
@@ -656,7 +664,7 @@ class ManualIoApp(object):
                 fg="#175c20" if pressed else "#444444",
             )
         self._set_detect_label(self.dut_label, dut, "按下", "松开")
-        self._set_detect_label(self.dischg_label, dischg, "高", "低")
+        self._set_detect_label(self.dischg_label, dischg, "排放", "关闭")
 
     @staticmethod
     def _set_detect_label(label, value, on_text, off_text):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v1.0.20 单步调试流程只读监视器。
+"""v1.0.24 人工分步流程只读监视器。
 
 只发送 PING、MANUAL_IN 和 DUT_COMM_STATUS 查询；不进入人工模式，
 不发送 MANUAL_OUT，也不主动发送 DUT 0x9B 请求。
@@ -60,7 +60,8 @@ class SingleStepMonitor:
             "power_key": bool(io[2]),
             "pd0": bool(io[3]),
             "relay": bool(io[4] & 0x01),
-            "reserved_bit1": bool(io[4] & 0x02),
+            "boot_key": bool(io[4] & 0x02),
+            "discharge": bool(io[4] & 0x40),
             "key1_led": bool(io[4] & 0x04),
             "key2_led": bool(io[4] & 0x08),
             "key3_led": bool(io[4] & 0x10),
@@ -79,8 +80,9 @@ class SingleStepMonitor:
     def changed_fields(old, new):
         keys = (
             "manual", "key1", "key2", "key3", "test_key", "power_key",
-            "relay", "key1_led", "key2_led", "key3_led", "test_led",
-            "version_ok", "online", "realtime_ok", "model", "version",
+            "relay", "boot_key", "discharge", "key1_led", "key2_led",
+            "key3_led", "test_led", "version_ok", "online", "realtime_ok",
+            "model", "version",
         )
         return {key: {"from": old.get(key), "to": new[key]}
                 for key in keys if old.get(key) != new[key]}
@@ -98,11 +100,11 @@ class SingleStepMonitor:
             ping = self.request(P.CMD_PING)
             version = tuple(ping[:3])
             self.log("治具 APP：v%d.%d.%d，板型 0x%02X" % (*version, ping[3]))
-            if version != (1, 0, 20):
-                raise RuntimeError("单步监视要求 APP v1.0.20")
+            if version != (1, 0, 24):
+                raise RuntimeError("人工分步监视要求 APP v1.0.24")
 
             deadline = time.monotonic() + self.duration
-            self.log("开始 %.0f 秒监视：请依次操作上电键、测试键和第 3 路键" % self.duration)
+            self.log("开始 %.0f 秒监视：上电键送电；测试键1秒脉冲；第1路通讯；第2路切屏；第3路结束" % self.duration)
             while time.monotonic() < deadline:
                 io = self.request(P.CMD_MANUAL_IN)
                 comm = decode_status(self.request(P.CMD_DUT_COMM_STATUS))
@@ -120,26 +122,25 @@ class SingleStepMonitor:
                     }
                     self.transitions.append(event)
                     self.log(
-                        "状态：PC14=%d PC2=%d KEY2=%d KEY3=%d | PC13=%d 测试灯=%d "
-                        "KEY1灯=%d KEY2灯=%d | 0xBB=%d 机型=%s 版本=%s | "
+                        "状态：PC14=%d PC2=%d KEY1=%d KEY2=%d KEY3=%d | PC13=%d PC15=%d PD0=%d "
+                        "测试灯=%d KEY1灯=%d KEY2灯=%d | 0xBB=%d 机型=%s 版本=%s | "
                         "RX=%d DROP=%d ERR=%d" % (
-                            current["power_key"], current["test_key"],
+                            current["power_key"], current["test_key"], current["key1"],
                             current["key2"], current["key3"], current["relay"],
-                            current["test_led"], current["key1_led"],
-                            current["key2_led"], current["version_ok"],
+                            current["boot_key"], current["discharge"], current["test_led"],
+                            current["key1_led"], current["key2_led"], current["version_ok"],
                             current["model"] or "<空>", current["version"] or "<空>",
-                            current["rx_count"], current["drop_count"],
-                            current["err_count"]))
+                            current["rx_count"], current["drop_count"], current["err_count"]))
                 previous = current
                 time.sleep(0.15)
 
             if final is None:
                 raise RuntimeError("没有采集到状态")
-            self.log("监视结束：PC13=%d，0xBB=%d，机型=%s，版本=%s" % (
-                final["relay"], final["version_ok"], final["model"] or "<空>",
-                final["version"] or "<空>"))
+            self.log("监视结束：PC13=%d PC15=%d PD0=%d，0xBB=%d，机型=%s，版本=%s" % (
+                final["relay"], final["boot_key"], final["discharge"],
+                final["version_ok"], final["model"] or "<空>", final["version"] or "<空>"))
             result = {
-                "app": "1.0.20",
+                "app": "1.0.24",
                 "read_only": True,
                 "duration_s": self.duration,
                 "initial": self.transitions[0]["state"] if self.transitions else None,
@@ -160,7 +161,7 @@ class SingleStepMonitor:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="v1.0.20 单步流程只读监视")
+    parser = argparse.ArgumentParser(description="v1.0.24 人工分步流程只读监视")
     parser.add_argument("--address", default=DEFAULT_ADDRESS)
     parser.add_argument("--duration", type=float, default=90.0)
     args = parser.parse_args()

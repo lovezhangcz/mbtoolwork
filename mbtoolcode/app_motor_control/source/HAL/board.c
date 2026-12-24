@@ -28,8 +28,7 @@ void board_gpio_init(void)
     GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);
     GPIO_PinRemapConfig(GPIO_Remap_PD01, ENABLE);
 
-    /* 先预置输出/上下拉所需 ODR，再切换模式，避免启动毛刺。
-       PC15/PD0 的 ODR=0 在随后的 IPD 配置中选择下拉。 */
+    /* 先预置输出 ODR=0，再切换推挽模式，避免继电器/开机键/放电启动毛刺。 */
     GPIO_ResetBits(GPIOC, ACT_SW_PIN | ACT_MBON_PIN | KEY1_LED_PIN | TEST_LED_PIN);
     GPIO_ResetBits(GPIOB, KEY2_LED_PIN | KEY3_LED_PIN);
     GPIO_ResetBits(ACT_DISCHG_PORT, ACT_DISCHG_PIN);
@@ -38,11 +37,14 @@ void board_gpio_init(void)
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_Out_PP;
     GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
 
-    /* MCU_ACT_SW(PC13)：主板供电继电器输出，默认断开。
-       PC15 不在输出组中配置，下面固定为下拉输入。 */
-    GPIO_InitStructure.GPIO_Pin = ACT_SW_PIN;
+    /* PC13 主供电、PC15 开机键、PD0 放电：全部默认低电平关闭。 */
+    GPIO_InitStructure.GPIO_Pin = ACT_SW_PIN | ACT_MBON_PIN;
     GPIO_Init(GPIOC, &GPIO_InitStructure);
     GPIO_ResetBits(ACT_SW_PORT, ACT_SW_PIN);
+    GPIO_ResetBits(ACT_MBON_PORT, ACT_MBON_PIN);
+    GPIO_InitStructure.GPIO_Pin = ACT_DISCHG_PIN;
+    GPIO_Init(ACT_DISCHG_PORT, &GPIO_InitStructure);
+    GPIO_ResetBits(ACT_DISCHG_PORT, ACT_DISCHG_PIN);
 
     /* 三组按键灯及专用测试键灯，默认灭 */
     GPIO_InitStructure.GPIO_Pin = KEY1_LED_PIN | TEST_LED_PIN;
@@ -72,13 +74,6 @@ void board_gpio_init(void)
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPU;
     GPIO_InitStructure.GPIO_Pin   = ACT_ON_PIN | TEST_KEY_PIN;
     GPIO_Init(GPIOC, &GPIO_InitStructure);
-
-    /* U21 两个通道方向反：PC15/PD0 仅作下拉输入待用，禁止推挽输出。 */
-    GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPD;
-    GPIO_InitStructure.GPIO_Pin   = ACT_MBON_PIN;
-    GPIO_Init(ACT_MBON_PORT, &GPIO_InitStructure);
-    GPIO_InitStructure.GPIO_Pin   = ACT_DISCHG_PIN;
-    GPIO_Init(ACT_DISCHG_PORT, &GPIO_InitStructure);
 
     /* 按键 KEY1(PC6)、KEY2(PB14)、KEY3(PB12)：上拉输入，低有效 */
     GPIO_InitStructure.GPIO_Mode  = GPIO_Mode_IPU;
@@ -158,18 +153,26 @@ void act_mb_power(u8 on)
 }
 void act_powerkey(u8 press)
 {
-    /* PC15 目标为主板开机键，但当前 U21 方向反；调试版严禁输出。 */
-    (void)press;
+    /* PC15=被测主板开机键，高有效。 */
+    if (press) GPIO_SetBits(ACT_MBON_PORT, ACT_MBON_PIN);
+    else       GPIO_ResetBits(ACT_MBON_PORT, ACT_MBON_PIN);
 }
 u8 act_dut_online(void)
 {
     /* 实测：治具“上电”按键按下将 PC14 拉低；函数名为兼容现有调用暂保留。 */
     return (GPIO_ReadInputDataBit(ACT_ON_PORT, ACT_ON_PIN) == Bit_RESET) ? 1 : 0;
 }
+void act_discharge(u8 on)
+{
+    /* PD0=残电排放控制，高有效；只允许在主供电断开后由流程开启。 */
+    if (on) GPIO_SetBits(ACT_DISCHG_PORT, ACT_DISCHG_PIN);
+    else    GPIO_ResetBits(ACT_DISCHG_PORT, ACT_DISCHG_PIN);
+}
+
 u8 act_dischg_state(void)
 {
-    /* 仅供人工诊断观察 PD0 原始输入；调试版不驱动放电。 */
-    return (GPIO_ReadInputDataBit(ACT_DISCHG_PORT, ACT_DISCHG_PIN) == Bit_SET) ? 1 : 0;
+    /* 回读输出状态，不把该位解释为残电已经排完。 */
+    return (GPIO_ReadOutputDataBit(ACT_DISCHG_PORT, ACT_DISCHG_PIN) == Bit_SET) ? 1 : 0;
 }
 
 u8 test_key_read(void)

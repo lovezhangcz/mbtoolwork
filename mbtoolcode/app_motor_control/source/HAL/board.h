@@ -2,7 +2,7 @@
   ******************************************************************************
   * @file    board.h
   * @brief   治具主板引脚定义与板级接口（依据 2026-12-23 最新网表及功能确认）
-  *          调试版：PC15/PD0 因 U21 方向反，固定下拉输入，不作输出。
+  *          最新 PCB 已确认：PC15/PD0 均为 MCU 输出，默认低电平关闭。
   *          MCU: GD32F103RCT6 (LQFP64)
   ******************************************************************************
   */
@@ -65,11 +65,11 @@
 #define RUNLED_PORT     GPIOA
 #define RUNLED_PIN      GPIO_Pin_9
 
-/* ================= 上电控制及暂不可用输出（经 U20/U21 隔离） ============
+/* ================= 上电、开机及残电排放（经 U20/U21 隔离） ============
  * MCU_ACT_SW     PC13 输出：被测主板供电继电器，高有效。
  * MCU_ACT_ON     PC14 输入：治具“上电”按键检测，低有效。
- * MCU_ACT_MB_ON  PC15 目标为主板开机键输出，但 U21 方向反，调试版固定下拉输入。
- * MCU_ACT_DISCHG PD0  目标为放电输出，但 U21 方向反，调试版固定下拉输入。 */
+ * MCU_ACT_MB_ON  PC15 输出：被测主板开机键，高有效，通讯建立后释放。
+ * MCU_ACT_DISCHG PD0  输出：残电排放，高有效；仅断主供电后开启。 */
 #define ACT_SW_PORT     GPIOC
 #define ACT_SW_PIN      GPIO_Pin_13
 #define ACT_ON_PORT     GPIOC
@@ -115,11 +115,12 @@ void buzzer_beep(u16 ms);   /* 简易阻塞鸣叫，仅自检等低频场景用 */
 void runled_toggle(void);
 void runled_set(u8 on);
 
-/* 上电控制：PC13 主供电；PC15 在调试硬件上禁止输出。 */
+/* 上电控制：PC13 主供电、PC15 开机键、PD0 残电排放，均高有效。 */
 void act_mb_power(u8 on);   /* 1=PC13 继电器吸合给被测板通电 */
-void act_powerkey(u8 press);/* 调试版空操作：PC15 保持下拉输入 */
+void act_powerkey(u8 press);/* 1=PC15 按住主板开机键，0=释放 */
 u8   act_dut_online(void);  /* 读 PC14：1=上电键按下，兼容旧函数名 */
-u8   act_dischg_state(void);/* 只读 PD0 下拉输入原始电平，不代表放电完成 */
+void act_discharge(u8 on);  /* 1=PD0 开启残电排放，0=关闭 */
+u8   act_dischg_state(void);/* 读 PD0 输出寄存器，不代表放电已完成 */
 
 /* 专用测试键（低有效）与测试键灯 */
 u8   test_key_read(void);

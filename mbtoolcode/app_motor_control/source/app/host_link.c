@@ -149,6 +149,7 @@ static void hl_manual_safe_off(void)
 {
     act_mb_power(0);
     act_powerkey(0);
+    act_discharge(0);
     test_key_led(0);
     key_led(1, 0); key_led(2, 0); key_led(3, 0);
     buzzer_off();
@@ -169,12 +170,16 @@ static u8 hl_manual_output(u8 id, u8 on)
     }
     switch (id) {
     case 0: hl_manual_safe_off(); break;       /* 全停 */
-    case 1: act_mb_power(on); break;           /* PC13 主板供电继电器 */
-    case 2: return 0;                            /* PC15 方向反，调试版禁止输出 */
+    case 1: if (on) { act_discharge(0); }        /* 主供电与放电互斥 */
+            act_mb_power(on); break;             /* PC13 主板供电继电器 */
+    case 2: if (on) { act_discharge(0); }
+            act_powerkey(on); break;             /* PC15 主板开机键 */
     case 3: key_led(1, on); break;
     case 4: key_led(2, on); break;
     case 5: key_led(3, on); break;
     case 6: test_key_led(on); break;             /* PC1 测试键灯 */
+    case 7: if (on) { act_mb_power(0); act_powerkey(0); }
+            act_discharge(on); break;            /* PD0 残电排放，开前断电 */
     default: return 0;
     }
     s_manual_last_tick = OSTimeGet();
@@ -456,11 +461,12 @@ static void hl_handle(u8 cmd, const u8 *d, u8 n)
         out[3] = act_dischg_state();
         out[4] = 0;
         if (GPIO_ReadOutputDataBit(ACT_SW_PORT, ACT_SW_PIN)) out[4] |= 0x01u;
-        /* bit1 保留为 0：PC15 是下拉输入，不再作为开机键输出回读。 */
+        if (GPIO_ReadOutputDataBit(ACT_MBON_PORT, ACT_MBON_PIN)) out[4] |= 0x02u;
         if (GPIO_ReadOutputDataBit(KEY1_LED_PORT, KEY1_LED_PIN)) out[4] |= 0x04u;
         if (GPIO_ReadOutputDataBit(KEY2_LED_PORT, KEY2_LED_PIN)) out[4] |= 0x08u;
         if (GPIO_ReadOutputDataBit(KEY3_LED_PORT, KEY3_LED_PIN)) out[4] |= 0x10u;
         if (GPIO_ReadOutputDataBit(TEST_LED_PORT, TEST_LED_PIN)) out[4] |= 0x20u;
+        if (GPIO_ReadOutputDataBit(ACT_DISCHG_PORT, ACT_DISCHG_PIN)) out[4] |= 0x40u;
         s_manual_last_tick = OSTimeGet();
         hl_send(HL_RSP_MANUAL_IN, out, 5);
         break;
