@@ -193,6 +193,8 @@ static void SetSysClock(void);
   static void SetSysClockTo48(void);
 #elif defined SYSCLK_FREQ_56MHz
   static void SetSysClockTo56(void);  
+#elif defined SYSCLK_FREQ_64MHz
+  static void SetSysClockTo64(void);
 #elif defined SYSCLK_FREQ_72MHz
   static void SetSysClockTo72(void);
 #endif
@@ -437,7 +439,6 @@ static void SetSysClock(void)
 #elif defined SYSCLK_FREQ_56MHz
   SetSysClockTo56(); 
 #elif defined SYSCLK_FREQ_64MHz
-	static void SetSysClockTo64(void);	
   SetSysClockTo64();	
 #elif defined SYSCLK_FREQ_72MHz
   SetSysClockTo72();

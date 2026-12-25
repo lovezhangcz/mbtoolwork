@@ -35,6 +35,10 @@ Build/
 Output/
 RTE/
 
+# ---------- GCC：APP / Boot 构建输出 ----------
+mbtoolcode/app_motor_control/gcc/build/
+mbtoolcode/boot_jig/gcc/build/
+
 # ---------- Keil MDK：编译报告与调试器本地文件 ----------
 *.htm
 *.build_log.htm

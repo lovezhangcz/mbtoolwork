@@ -32,7 +32,7 @@ u8 dis_update_pro(u8 *pdata,u16 datalen)
 		
 	if(datalen>100)
 	{
-		__nop();
+		__NOP();
 	}
 		
 	for(u16 temi=0;temi<datalen;temi++)tem[temi]=pdata[temi];

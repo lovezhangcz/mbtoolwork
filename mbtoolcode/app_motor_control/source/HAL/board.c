@@ -129,7 +129,7 @@ void buzzer_beep(u16 ms)
 {
     u32 i;
     buzzer_on();
-    while (ms--) { for (i = 0; i < 9000; i++) __nop(); }  /* Լ 1ms @72MHz */
+    while (ms--) { for (i = 0; i < 9000; i++) __NOP(); }  /* Լ 1ms @72MHz */
     buzzer_off();
 }
 

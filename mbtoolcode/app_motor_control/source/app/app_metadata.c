@@ -25,7 +25,14 @@
 #define APP_SIGN_KS_JIG     0x14500301
 #define APP_END_MARK        0x145089bd
 
-__attribute__((at(0x8004800))) const u32 app_metadata[7] = {
+#if defined(__CC_ARM)
+#define APP_METADATA_LOCATE __attribute__((at(APP_METADATA_ADDR)))
+#elif defined(__GNUC__)
+#define APP_METADATA_LOCATE __attribute__((section(".app_metadata"), used))
+#else
+#define APP_METADATA_LOCATE
+#endif
+APP_METADATA_LOCATE const u32 app_metadata[7] = {
     APP_METADATA_ADDR + 24,     /* +0  末尾标记指针（自指，打包时可被改写） */
     0xFFFFFFFF,                 /* +4  Program_Mark：0xFFFFFFFF=APP有效 */
     0,                          /* +8  Checksum 占位    */

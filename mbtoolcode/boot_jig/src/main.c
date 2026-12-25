@@ -33,6 +33,13 @@
 #include "stm32f10x_pwr.h"
 #include "usartset.h"
 #include "dis_update.h"
+#if defined(__CC_ARM)
+#define BOOT_FIXED_LOCATION(address, section_name) __attribute__((at(address)))
+#elif defined(__GNUC__)
+#define BOOT_FIXED_LOCATION(address, section_name) __attribute__((section(section_name), used))
+#else
+#define BOOT_FIXED_LOCATION(address, section_name)
+#endif
 /** @addtogroup STM32F0xx_IAP
   * @{
   */
@@ -91,11 +98,11 @@ char soft_version[5]={'0','1','0','0',0};
 #if defined(MODEM_KS_FX1)//MODEM_KS_B22
 	#define BMS_USED 1
 	char soft_mode[]={'K','S','-','F','X','1',0};
-	__attribute__((at(0x8001300))) const char BootSoftVersion[]="BootSoftVersion-Date-20260823--Model-KS-FX1____CH32F103CP";
+	BOOT_FIXED_LOCATION(0x8001300, ".boot_version") const char BootSoftVersion[]="BootSoftVersion-Date-20260823--Model-KS-FX1____CH32F103CP";
 #elif defined(MODEM_KS_JIG)
 	#define BMS_USED 0
 	char soft_mode[]={'K','S','-','J','I','G',0};
-	__attribute__((at(0x8001300))) const char BootSoftVersion[]="BootSoftVersion-Date-20261115--Model-KS-JIG____GD32F103RC";
+	BOOT_FIXED_LOCATION(0x8001300, ".boot_version") const char BootSoftVersion[]="BootSoftVersion-Date-20261115--Model-KS-JIG____GD32F103RC";
 #endif
 
 #define BOOT_CPU_CHECK_ADDRESS 								(0x08001300+64)
@@ -111,7 +118,7 @@ char soft_version[5]={'0','1','0','0',0};
 	#define BOOT_CPU_CHECK_REQ_USEDFLG 						0x00000007	//bit1:ch32cp,bit2:buscoef,bit3:bms
 	#define BOOT_CPU_CHECK_ANS_USEDFLG						0x00000007	//bit1:ch32cp,bit2:buscoef,bit3:bms
 #endif	
-__attribute__((at(BOOT_CPU_CHECK_ADDRESS))) const u32 BootCpuTypeFlg[5]={CPU_CHECK_USEDFLG,BOOT_CPU_CHECK_REQ_USEDFLG,BOOT_CPU_CHECK_ANS_USEDFLG,0xffffffff,0xffffffff};
+BOOT_FIXED_LOCATION(BOOT_CPU_CHECK_ADDRESS, ".boot_cpu_flags") const u32 BootCpuTypeFlg[5]={CPU_CHECK_USEDFLG,BOOT_CPU_CHECK_REQ_USEDFLG,BOOT_CPU_CHECK_ANS_USEDFLG,0xffffffff,0xffffffff};
 
 u8 checkcputypefit(void)
 {

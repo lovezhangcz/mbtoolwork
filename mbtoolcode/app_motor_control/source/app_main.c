@@ -210,7 +210,7 @@ void spkworkingtast(void *p_arg)
 
     while (1) {
         OSMboxPend(g_ptspkworkingtastMBox, 100, &err);
-        __nop();
+        __NOP();
     }
 }
 
@@ -353,7 +353,11 @@ void assert_failed(uint8_t* file, uint32_t line)
 void HardFault_Handler(void)
 {
     if (CoreDebug->DHCSR & 1) {
+#if defined(__CC_ARM)
         __breakpoint(0);
+#else
+        __asm volatile ("bkpt 0");
+#endif
     }
     while (1) {
     }
